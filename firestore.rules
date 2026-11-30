@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(proposalId) {
+      return signedIn() &&
+        get(/databases/$(database)/documents/proposals/$(proposalId)).data.ownerId == request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    match /proposals/{proposalId} {
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == "draft"
+        && request.resource.data.slug == ""
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.recipientName.size() <= 70
+        && request.resource.data.senderName.size() <= 70
+        && request.resource.data.proposalQuestion.size() <= 140;
+      allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.slug == resource.data.slug
+        && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.recipientName.size() <= 70
+        && request.resource.data.senderName.size() <= 70
+        && request.resource.data.proposalQuestion.size() <= 140
+        && request.resource.data.introductionMessage.size() <= 240
+        && request.resource.data.congratulatoryMessage.size() <= 400;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid && resource.data.status == "draft";
+    }
+
+    match /publicProposals/{slug} {
+      allow get: if resource.data.status == "published";
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /slugReservations/{slug} {
+      allow read, write: if false;
+    }
+
+    match /proposalAnalytics/{proposalId} {
+      allow read: if owns(proposalId);
+      allow write: if false;
+    }
+
+    match /proposalResponses/{responseId} {
+      allow read: if signedIn() &&
+        get(/databases/$(database)/documents/proposals/$(resource.data.proposalId)).data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
+  }
+}
