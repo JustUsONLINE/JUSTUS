@@ -6,6 +6,97 @@ service cloud.firestore {
       return signedIn() &&
         get(/databases/$(database)/documents/proposals/$(proposalId)).data.ownerId == request.auth.uid;
     }
+    function publicDoc(slug) {
+      return /databases/$(database)/documents/publicProposals/$(slug);
+    }
+    function proposalDoc(proposalId) {
+      return /databases/$(database)/documents/proposals/$(proposalId);
+    }
+    function reservationDoc(slug) {
+      return /databases/$(database)/documents/slugReservations/$(slug);
+    }
+    function validProposal(data) {
+      return data.get("experienceType", "romance") in ["romance", "apology", "closure", "page"]
+        && data.get("suspenseMode", "quick") in ["quick", "three-step"]
+        && data.title is string && data.title.size() <= 80
+        && data.recipientName is string && data.recipientName.size() <= 70
+        && data.senderName is string && data.senderName.size() <= 70
+        && data.relationshipType is string && data.relationshipType.size() <= 140
+        && data.proposalQuestion is string && data.proposalQuestion.size() <= 140
+        && data.introductionMessage is string && data.introductionMessage.size() <= 240
+        && data.get("pageHeading", "") is string && data.get("pageHeading", "").size() <= 100
+        && data.get("pageBody", "") is string && data.get("pageBody", "").size() <= 6000
+        && data.yesButtonText is string && data.yesButtonText.size() <= 50
+        && data.noButtonText is string && data.noButtonText.size() <= 50
+        && data.congratulatoryHeading is string && data.congratulatoryHeading.size() <= 70
+        && data.congratulatoryMessage is string && data.congratulatoryMessage.size() <= 400
+        && data.signature is string && data.signature.size() <= 70
+        && data.themeId in [
+          "deep-darkness", "photo-memories", "award-ceremony",
+          "premiere", "favourite-track", "movie-poster", "golden-ticket", "breaking-news",
+          "on-air", "the-story", "conversation", "the-match", "the-gallery", "our-route",
+          "special-email", "achievement", "player-two", "big-question", "unlock-me",
+          "pick-a-card", "your-future", "passport", "boarding-pass",
+          "classic", "garden", "midnight", "minimal", "sunset", "champagne"
+        ];
+    }
+    function publicMatches(proposalId, slug, data) {
+      let published = getAfter(publicDoc(slug)).data;
+      return published.id == proposalId
+        && published.keys().hasOnly([
+          "id", "title", "recipientName", "senderName", "relationshipType", "experienceType",
+          "suspenseMode",
+          "proposalQuestion", "introductionMessage", "pageHeading", "pageBody", "yesButtonText", "noButtonText",
+          "congratulatoryHeading", "congratulatoryMessage", "signature", "themeId", "slug",
+          "status", "publishedAt", "backgroundImage", "coupleImage", "backgroundMusic",
+          "voiceRecordingUrl", "videoUrl", "settings"
+        ])
+        && published.slug == slug
+        && published.status == "published"
+        && published.title == data.title
+        && published.recipientName == data.recipientName
+        && published.senderName == data.senderName
+        && published.relationshipType == data.relationshipType
+        && published.experienceType == data.get("experienceType", "romance")
+        && published.suspenseMode == data.get("suspenseMode", "quick")
+        && published.proposalQuestion == data.proposalQuestion
+        && published.introductionMessage == data.introductionMessage
+        && published.pageHeading == data.get("pageHeading", "")
+        && published.pageBody == data.get("pageBody", "")
+        && published.yesButtonText == data.yesButtonText
+        && published.noButtonText == data.noButtonText
+        && published.congratulatoryHeading == data.congratulatoryHeading
+        && published.congratulatoryMessage == data.congratulatoryMessage
+        && published.signature == data.signature
+        && published.themeId == data.themeId
+        && published.backgroundImage == data.get("backgroundImage", "")
+        && published.coupleImage == data.get("coupleImage", "")
+        && published.backgroundMusic == data.get("backgroundMusic", "")
+        && published.voiceRecordingUrl == data.get("voiceRecordingUrl", "")
+        && published.videoUrl == data.get("videoUrl", "")
+        && published.settings == data.settings;
+    }
+    function publicExperience(slug, proposalId) {
+      return exists(publicDoc(slug))
+        && get(publicDoc(slug)).data.status == "published"
+        && get(publicDoc(slug)).data.id == proposalId;
+    }
+    function chatDoc(proposalId) {
+      return /databases/$(database)/documents/proposalChats/$(proposalId);
+    }
+    function chatParticipant(proposalId) {
+      return signedIn() && (
+        owns(proposalId)
+        || (exists(chatDoc(proposalId))
+          && get(chatDoc(proposalId)).data.recipientUid == request.auth.uid)
+      );
+    }
+    function chatMessageParticipant(proposalId, role) {
+      return role == "owner"
+        ? owns(proposalId)
+        : (role == "recipient" && chatParticipant(proposalId)
+          && get(chatDoc(proposalId)).data.recipientUid == request.auth.uid);
+    }
 
     match /users/{uid} {
       allow read, create, update: if signedIn() && request.auth.uid == uid;
@@ -17,45 +108,226 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == "draft"
         && request.resource.data.slug == ""
-        && request.resource.data.title.size() <= 80
-        && request.resource.data.recipientName.size() <= 70
-        && request.resource.data.senderName.size() <= 70
-        && request.resource.data.proposalQuestion.size() <= 140;
+        && validProposal(request.resource.data);
       allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
       allow update: if signedIn()
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
-        && request.resource.data.status == resource.data.status
-        && request.resource.data.slug == resource.data.slug
-        && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
-        && request.resource.data.title.size() <= 80
-        && request.resource.data.recipientName.size() <= 70
-        && request.resource.data.senderName.size() <= 70
-        && request.resource.data.proposalQuestion.size() <= 140
-        && request.resource.data.introductionMessage.size() <= 240
-        && request.resource.data.congratulatoryMessage.size() <= 400;
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid && resource.data.status == "draft";
+        && validProposal(request.resource.data)
+        && (
+          (request.resource.data.status == resource.data.status
+            && request.resource.data.slug == resource.data.slug
+            && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
+            && (resource.data.status == "draft"
+              || (existsAfter(publicDoc(resource.data.slug))
+                && publicMatches(proposalId, resource.data.slug, request.resource.data))))
+          || (resource.data.status == "draft"
+            && request.resource.data.status == "published"
+            && request.resource.data.slug is string
+            && request.resource.data.slug.size() >= 3
+            && request.resource.data.slug.size() <= 60
+            && existsAfter(publicDoc(request.resource.data.slug))
+            && publicMatches(proposalId, request.resource.data.slug, request.resource.data)
+            && existsAfter(reservationDoc(request.resource.data.slug))
+            && getAfter(reservationDoc(request.resource.data.slug)).data.proposalId == proposalId
+            && getAfter(reservationDoc(request.resource.data.slug)).data.ownerId == request.auth.uid)
+          || (resource.data.status == "published"
+            && request.resource.data.status == "draft"
+            && request.resource.data.slug == ""
+            && !existsAfter(publicDoc(resource.data.slug))
+            && !existsAfter(reservationDoc(resource.data.slug)))
+        );
+      allow delete: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && (resource.data.status == "draft"
+          || (!existsAfter(publicDoc(resource.data.slug))
+            && !existsAfter(reservationDoc(resource.data.slug))));
     }
 
     match /publicProposals/{slug} {
-      allow get: if resource.data.status == "published";
+      allow get: if !exists(publicDoc(slug)) || resource.data.status == "published";
       allow list: if false;
-      allow write: if false;
+      allow create: if signedIn()
+        && request.resource.data.id is string
+        && request.resource.data.status == "published"
+        && request.resource.data.slug == slug
+        && slug.matches("[a-z0-9]+(-[a-z0-9]+){0,7}")
+        && existsAfter(proposalDoc(request.resource.data.id))
+        && getAfter(proposalDoc(request.resource.data.id)).data.ownerId == request.auth.uid
+        && getAfter(proposalDoc(request.resource.data.id)).data.status == "published"
+        && getAfter(proposalDoc(request.resource.data.id)).data.slug == slug
+        && publicMatches(request.resource.data.id, slug, getAfter(proposalDoc(request.resource.data.id)).data);
+      allow update: if signedIn()
+        && request.resource.data.id is string
+        && resource.data.id == request.resource.data.id
+        && get(proposalDoc(resource.data.id)).data.ownerId == request.auth.uid
+        && request.resource.data.status == "published"
+        && request.resource.data.slug == slug
+        && slug.matches("[a-z0-9]+(-[a-z0-9]+){0,7}")
+        && existsAfter(proposalDoc(request.resource.data.id))
+        && getAfter(proposalDoc(request.resource.data.id)).data.ownerId == request.auth.uid
+        && getAfter(proposalDoc(request.resource.data.id)).data.status == "published"
+        && getAfter(proposalDoc(request.resource.data.id)).data.slug == slug
+        && publicMatches(request.resource.data.id, slug, getAfter(proposalDoc(request.resource.data.id)).data);
+      allow delete: if signedIn()
+        && resource.data.id is string
+        && get(proposalDoc(resource.data.id)).data.ownerId == request.auth.uid
+        && getAfter(proposalDoc(resource.data.id)).data.status == "draft";
     }
 
     match /slugReservations/{slug} {
-      allow read, write: if false;
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && existsAfter(proposalDoc(request.resource.data.proposalId))
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.ownerId == request.auth.uid
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.status == "published"
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.slug == slug
+        && (!exists(reservationDoc(slug)) || resource.data.proposalId == request.resource.data.proposalId);
+      allow delete: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && (!existsAfter(proposalDoc(resource.data.proposalId))
+          || getAfter(proposalDoc(resource.data.proposalId)).data.status == "draft");
     }
 
     match /proposalAnalytics/{proposalId} {
       allow read: if owns(proposalId);
       allow write: if false;
+      allow delete: if owns(proposalId);
     }
 
     match /proposalResponses/{responseId} {
-      allow read: if signedIn() &&
-        get(/databases/$(database)/documents/proposals/$(resource.data.proposalId)).data.ownerId == request.auth.uid;
-      allow write: if false;
+      allow get: if !exists(/databases/$(database)/documents/proposalResponses/$(responseId))
+        || publicExperience(resource.data.slug, resource.data.proposalId)
+        || (signedIn() && owns(resource.data.proposalId));
+      allow list: if signedIn() && owns(resource.data.proposalId);
+      allow create: if request.resource.data.proposalId is string
+        && request.resource.data.slug is string
+        && request.resource.data.visitorId is string
+        && request.resource.data.visitorId.matches("[a-f0-9]{40}")
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(["proposalId", "slug", "responseType", "visitorId", "createdAt"])
+        && responseId == request.resource.data.proposalId + "_" + request.resource.data.visitorId
+        && publicExperience(request.resource.data.slug, request.resource.data.proposalId)
+        && request.resource.data.responseType is string
+        && (request.resource.data.responseType == "yes"
+          || (get(publicDoc(request.resource.data.slug)).data.experienceType == "romance"
+            && request.resource.data.responseType == "no")
+          || (get(publicDoc(request.resource.data.slug)).data.experienceType == "apology"
+            && request.resource.data.responseType in ["hear-you", "need-time", "talk"])
+          || (get(publicDoc(request.resource.data.slug)).data.experienceType == "closure"
+            && request.resource.data.responseType in ["acknowledge", "talk", "need-time", "no-contact"]));
+      allow update: if false;
+      allow delete: if signedIn() && owns(resource.data.proposalId);
+    }
+
+    match /proposalVisitors/{visitorId} {
+      allow create: if request.resource.data.proposalId is string
+        && request.resource.data.slug is string
+        && publicExperience(request.resource.data.slug, request.resource.data.proposalId)
+        && visitorId.matches(request.resource.data.proposalId + "_[a-f0-9]{40}")
+        && request.resource.data.keys().hasOnly(["proposalId", "slug", "createdAt", "lastViewedAt", "totalViews"])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastViewedAt == request.time
+        && request.resource.data.totalViews == 1;
+      allow update: if request.resource.data.proposalId == resource.data.proposalId
+        && request.resource.data.slug == resource.data.slug
+        && publicExperience(request.resource.data.slug, request.resource.data.proposalId)
+        && visitorId.matches(request.resource.data.proposalId + "_[a-f0-9]{40}")
+        && request.resource.data.keys().hasOnly(["proposalId", "slug", "createdAt", "lastViewedAt", "totalViews"])
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.lastViewedAt == request.time
+        && request.resource.data.totalViews == resource.data.get("totalViews", 1) + 1
+        && (resource.data.lastViewedAt is int
+          || request.time >= resource.data.lastViewedAt + duration.value(30, "m"));
+      allow get: if !exists(/databases/$(database)/documents/proposalVisitors/$(visitorId))
+        || publicExperience(resource.data.slug, resource.data.proposalId)
+        || (signedIn() && owns(resource.data.proposalId));
+      allow list: if signedIn() && owns(resource.data.proposalId);
+      allow delete: if signedIn() && owns(resource.data.proposalId);
+    }
+
+    match /proposalChats/{proposalId} {
+      allow get: if !exists(chatDoc(proposalId)) || chatParticipant(proposalId);
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          "slug", "recipientUid", "recipientName", "senderName", "ownerOnline", "ownerTyping",
+          "recipientOnline", "recipientTyping", "createdAt", "recipientLastActive"
+        ])
+        && request.resource.data.slug is string
+        && publicExperience(request.resource.data.slug, proposalId)
+        && request.auth.uid != get(proposalDoc(proposalId)).data.ownerId
+        && request.resource.data.recipientUid == request.auth.uid
+        && request.resource.data.recipientName is string
+        && request.resource.data.senderName is string
+        && request.resource.data.ownerOnline == false
+        && request.resource.data.ownerTyping == false
+        && request.resource.data.recipientOnline == false
+        && request.resource.data.recipientTyping == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.recipientLastActive == request.time;
+      allow update: if chatParticipant(proposalId)
+        && (
+          (owns(proposalId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["ownerOnline", "ownerTyping", "ownerLastActive"])
+            && request.resource.data.ownerOnline is bool
+            && request.resource.data.ownerTyping is bool
+            && request.resource.data.ownerLastActive == request.time)
+          || (resource.data.recipientUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["recipientOnline", "recipientTyping", "recipientLastActive"])
+            && request.resource.data.recipientOnline is bool
+            && request.resource.data.recipientTyping is bool
+            && request.resource.data.recipientLastActive == request.time)
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if chatParticipant(proposalId);
+        allow create: if chatParticipant(proposalId)
+          && request.resource.data.keys().hasOnly([
+            "senderUid", "senderRole", "type", "text", "audioUrl", "mediaUrl", "createdAt", "status"
+          ])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.senderRole in ["owner", "recipient"]
+          && chatMessageParticipant(proposalId, request.resource.data.senderRole)
+          && request.resource.data.type in ["text", "voice", "image", "video"]
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.status == "sent"
+          && ((request.resource.data.type == "text"
+              && request.resource.data.text.size() > 0
+              && !("audioUrl" in request.resource.data)
+              && !("mediaUrl" in request.resource.data))
+            || (request.resource.data.type == "voice"
+              && request.resource.data.text == ""
+              && request.resource.data.audioUrl is string
+              && request.resource.data.audioUrl.size() <= 2000
+              && request.resource.data.audioUrl.matches("^https://res\\.cloudinary\\.com/[A-Za-z0-9_-]+/video/upload/.+$")
+              && !("mediaUrl" in request.resource.data))
+            || (request.resource.data.type == "image"
+              && request.resource.data.text == ""
+              && request.resource.data.mediaUrl is string
+              && request.resource.data.mediaUrl.size() <= 2000
+              && request.resource.data.mediaUrl.matches("^https://res\\.cloudinary\\.com/[A-Za-z0-9_-]+/image/upload/.+$")
+              && !("audioUrl" in request.resource.data))
+            || (request.resource.data.type == "video"
+              && request.resource.data.text == ""
+              && request.resource.data.mediaUrl is string
+              && request.resource.data.mediaUrl.size() <= 2000
+              && request.resource.data.mediaUrl.matches("^https://res\\.cloudinary\\.com/[A-Za-z0-9_-]+/video/upload/.+$")
+              && !("audioUrl" in request.resource.data)));
+        allow update: if chatParticipant(proposalId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+          && request.auth.uid != resource.data.senderUid
+          && ((resource.data.status == "sent" && request.resource.data.status == "delivered")
+            || (resource.data.status == "delivered" && request.resource.data.status == "read"));
+        allow delete: if false;
+      }
     }
   }
 }

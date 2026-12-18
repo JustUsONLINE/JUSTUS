@@ -3,24 +3,25 @@ import {
   signInWithPopup, signOut, updateProfile, type User,
 } from "firebase/auth";
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc,
-  updateDoc, where,
+  collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, runTransaction,
+  deleteField, serverTimestamp, setDoc, where,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
-import { auth, db, functions, storage, isFirebaseConfigured } from "./firebase";
+import { auth, db, isFirebaseConfigured } from "./firebase";
+import { uploadMedia } from "./cloudinary";
 import type { Proposal } from "./types";
 
 function needFirebase() {
-  if (!isFirebaseConfigured || !auth || !db || !functions || !storage) {
+  if (!isFirebaseConfigured || !auth || !db) {
     throw new Error("Connect your Firebase project in the environment settings to use accounts and publishing.");
   }
 }
-export async function register(email: string, password: string, name: string) {
+export async function register(email: string, password: string, name: string, phoneNumber = "") {
   needFirebase();
   const credential = await createUserWithEmailAndPassword(auth!, email, password);
   await updateProfile(credential.user, { displayName: name });
-  await setDoc(doc(db!, "users", credential.user.uid), { uid: credential.user.uid, displayName: name, email, createdAt: serverTimestamp() });
+  await setDoc(doc(db!, "users", credential.user.uid), {
+    uid: credential.user.uid, displayName: name, email, phoneNumber, createdAt: serverTimestamp(),
+  }, { merge: true });
   return credential.user;
 }
 export async function login(email: string, password: string) {
@@ -31,44 +32,141 @@ export async function googleLogin() {
   needFirebase();
   const result = await signInWithPopup(auth!, new GoogleAuthProvider());
   await setDoc(doc(db!, "users", result.user.uid), {
-    uid: result.user.uid, displayName: result.user.displayName, email: result.user.email, photoURL: result.user.photoURL, updatedAt: serverTimestamp(),
+    uid: result.user.uid, displayName: result.user.displayName || "", email: result.user.email || "",
+    photoURL: result.user.photoURL || "", updatedAt: serverTimestamp(),
   }, { merge: true });
   return result.user;
 }
 export async function logout() { if (auth) await signOut(auth); }
-export async function saveProposal(proposal: Proposal, user: User) {
+export async function fetchUserPhoneNumber(userId: string) {
   needFirebase();
-  const payload = { ...proposal, ownerId: user.uid, updatedAt: Date.now() };
-  if (proposal.id) await updateDoc(doc(db!, "proposals", proposal.id), payload);
-  else {
-    const created = await addDoc(collection(db!, "proposals"), { ...payload, createdAt: Date.now() });
-    payload.id = created.id;
-    await updateDoc(created, { id: created.id });
+  const profile = await getDoc(doc(db!, "users", userId));
+  const phoneNumber = profile.data()?.phoneNumber;
+  return typeof phoneNumber === "string" ? phoneNumber : "";
+}
+export async function saveUserProfile(user: User, displayName: string, phoneNumber = "") {
+  needFirebase();
+  await setDoc(doc(db!, "users", user.uid), {
+    uid: user.uid, displayName, email: user.email || "", photoURL: user.photoURL || "",
+    phoneNumber, updatedAt: Date.now(),
+  }, { merge: true });
+}
+export async function saveProposal(proposal: Proposal, user: User, onDocumentId?: (id: string) => void) {
+  needFirebase();
+  const proposalRef = proposal.id ? doc(db!, "proposals", proposal.id) : doc(collection(db!, "proposals"));
+  const id = proposalRef.id;
+  onDocumentId?.(id);
+  const proposalFields = Object.fromEntries(
+    Object.entries(proposal).filter(([key, value]) => value !== undefined && (key !== "publishedAt" || typeof value === "number")),
+  );
+  const saved = {
+    ...proposalFields, id, ownerId: user.uid, updatedAt: Date.now(), createdAt: proposal.createdAt || Date.now(),
+    ...(typeof proposal.publishedAt === "number" ? { publishedAt: proposal.publishedAt } : {}),
+  } as Proposal;
+  if (saved.status === "draft") {
+    await setDoc(proposalRef, saved, { merge: true });
+  } else {
+    await runTransaction(db!, async (transaction) => {
+      const existing = await transaction.get(proposalRef);
+      if (!existing.exists() || existing.data().ownerId !== user.uid) {
+        throw new Error("You can only save your own experiences.");
+      }
+      if (existing.data().status !== saved.status || existing.data().slug !== saved.slug) {
+        throw new Error("Publishing status changed. Reload the experience and try again.");
+      }
+      transaction.set(proposalRef, saved, { merge: true });
+      transaction.set(doc(db!, "publicProposals", saved.slug), publicSnapshot(saved));
+    });
   }
-  return payload;
+  return saved;
 }
 export async function fetchProposals(uid: string): Promise<Proposal[]> {
   needFirebase();
-  const q = query(collection(db!, "proposals"), where("ownerId", "==", uid), orderBy("updatedAt", "desc"));
-  const snapshot = await getDocs(q);
+  if (auth!.currentUser?.uid !== uid) throw new Error("Sign in again to view your experiences.");
+  const snapshot = await getDocs(query(collection(db!, "proposals"), where("ownerId", "==", uid), orderBy("updatedAt", "desc")));
   return snapshot.docs.map((item) => item.data() as Proposal);
 }
 export async function fetchPublicProposal(slug: string): Promise<Proposal | null> {
   needFirebase();
   const snapshot = await getDoc(doc(db!, "publicProposals", slug));
-  if (!snapshot.exists() || snapshot.data().status !== "published") return null;
-  const proposal = snapshot.data() as Proposal;
+  const proposal = snapshot.exists() ? snapshot.data() as Proposal : null;
+  if (!proposal || proposal.status !== "published") return null;
   void trackView(slug).catch((reason) => console.error("Could not record proposal visit:", reason));
   return proposal;
 }
 export async function publishProposal(proposalId: string, slug: string) {
   needFirebase();
-  return httpsCallable(functions!, "publishProposal")({ proposalId, slug });
+  const proposalRef = doc(db!, "proposals", proposalId);
+  const requestedSlug = slugify(slug);
+  const baseSlug = requestedSlug.length >= 3 ? requestedSlug : "my-moment";
+  const publishedSlug = await runTransaction(db!, async (transaction) => {
+    const proposalSnapshot = await transaction.get(proposalRef);
+    if (!proposalSnapshot.exists() || proposalSnapshot.data().ownerId !== auth!.currentUser?.uid) {
+      throw new Error("You can only publish your own experiences.");
+    }
+    const proposal = proposalSnapshot.data() as Proposal;
+    let candidate = baseSlug.slice(0, 60);
+    let reservationRef = doc(db!, "slugReservations", candidate);
+    let reservationSnapshot = await transaction.get(reservationRef);
+    let publicRef = doc(db!, "publicProposals", candidate);
+    let publicRecordSnapshot = await transaction.get(publicRef);
+    for (let suffix = 2; (
+      (reservationSnapshot.exists() && reservationSnapshot.data().proposalId !== proposalId)
+      || (publicRecordSnapshot.exists() && publicRecordSnapshot.data().id !== proposalId)
+    ) && suffix <= 20; suffix += 1) {
+      candidate = `${baseSlug.slice(0, 60 - String(suffix).length - 1)}-${suffix}`;
+      reservationRef = doc(db!, "slugReservations", candidate);
+      reservationSnapshot = await transaction.get(reservationRef);
+      publicRef = doc(db!, "publicProposals", candidate);
+      publicRecordSnapshot = await transaction.get(publicRef);
+    }
+    if ((reservationSnapshot.exists() && reservationSnapshot.data().proposalId !== proposalId)
+      || (publicRecordSnapshot.exists() && publicRecordSnapshot.data().id !== proposalId)) {
+      throw new Error("We couldn’t find an available link name. Please try a different one.");
+    }
+    const published = { ...proposal, slug: candidate, status: "published" as const, publishedAt: Date.now(), updatedAt: Date.now() };
+    transaction.set(reservationRef, { proposalId, ownerId: auth!.currentUser!.uid });
+    transaction.set(publicRef, publicSnapshot(published));
+    transaction.set(proposalRef, published);
+    return candidate;
+  });
+  return { data: { slug: publishedSlug } };
 }
 export async function unpublishProposal(proposalId: string) {
   needFirebase();
-  return httpsCallable(functions!, "unpublishProposal")({ proposalId });
+  const proposalRef = doc(db!, "proposals", proposalId);
+  await runTransaction(db!, async (transaction) => {
+    const snapshot = await transaction.get(proposalRef);
+    if (!snapshot.exists() || snapshot.data().ownerId !== auth!.currentUser?.uid) {
+      throw new Error("You can only manage your own experiences.");
+    }
+    const proposal = snapshot.data() as Proposal;
+    if (proposal.slug) {
+      transaction.delete(doc(db!, "publicProposals", proposal.slug));
+      transaction.delete(doc(db!, "slugReservations", proposal.slug));
+    }
+    transaction.update(proposalRef, { status: "draft", slug: "", publishedAt: deleteField(), updatedAt: Date.now() });
+  });
 }
+const slugify = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 8).join("-").slice(0, 60);
+
+function publicSnapshot(proposal: Proposal) {
+  return {
+    id: proposal.id, title: proposal.title, recipientName: proposal.recipientName, senderName: proposal.senderName,
+    relationshipType: proposal.relationshipType, experienceType: proposal.experienceType || "romance",
+    suspenseMode: proposal.suspenseMode || "quick",
+    proposalQuestion: proposal.proposalQuestion, introductionMessage: proposal.introductionMessage,
+    pageHeading: proposal.pageHeading || "", pageBody: proposal.pageBody || "",
+    yesButtonText: proposal.yesButtonText, noButtonText: proposal.noButtonText,
+    congratulatoryHeading: proposal.congratulatoryHeading, congratulatoryMessage: proposal.congratulatoryMessage,
+    signature: proposal.signature, themeId: proposal.themeId, slug: proposal.slug, status: "published",
+    publishedAt: proposal.publishedAt || Date.now(), backgroundImage: proposal.backgroundImage || "",
+    coupleImage: proposal.coupleImage || "", backgroundMusic: proposal.backgroundMusic || "",
+    voiceRecordingUrl: proposal.voiceRecordingUrl || "", videoUrl: proposal.videoUrl || "", settings: proposal.settings,
+  };
+}
+
 function visitorKey() {
   const key = "everafter-visitor";
   let value = localStorage.getItem(key);
@@ -78,30 +176,107 @@ function visitorKey() {
   }
   return value;
 }
+async function visitorHash() {
+  const bytes = new TextEncoder().encode(visitorKey());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 40);
+}
 export async function trackView(slug: string) {
-  if (!functions) return;
-  await httpsCallable(functions, "trackProposalView")({ slug, visitorId: visitorKey() });
+  needFirebase();
+  const publicSnapshotRef = doc(db!, "publicProposals", slug);
+  const publicSnapshot = await getDoc(publicSnapshotRef);
+  if (!publicSnapshot.exists() || publicSnapshot.data().status !== "published") return;
+  const proposalId = publicSnapshot.data().id as string;
+  const visitorId = await visitorHash();
+  const visitorRef = doc(db!, "proposalVisitors", `${proposalId}_${visitorId}`);
+  await runTransaction(db!, async (transaction) => {
+    const visitor = await transaction.get(visitorRef);
+    const now = Date.now();
+    const previousVisit = visitor.data()?.lastViewedAt;
+    if (visitor.exists() && typeof previousVisit?.toMillis === "function" && now - previousVisit.toMillis() < 30 * 60 * 1000) return;
+    transaction.set(visitorRef, {
+      proposalId, slug,
+      createdAt: visitor.exists() ? visitor.data().createdAt : serverTimestamp(),
+      lastViewedAt: serverTimestamp(),
+      totalViews: Number(visitor.data()?.totalViews ?? (visitor.exists() ? 1 : 0)) + 1,
+    });
+  });
 }
 export async function recordYes(slug: string) {
   needFirebase();
-  return httpsCallable(functions!, "recordYesResponse")({ slug, visitorId: visitorKey() });
+  return recordResponse(slug, "yes");
+}
+export async function recordExperienceResponse(slug: string, responseType: string) {
+  needFirebase();
+  return recordResponse(slug, responseType);
+}
+async function recordResponse(slug: string, responseType: string) {
+  const publicRef = doc(db!, "publicProposals", slug);
+  const publicSnapshot = await getDoc(publicRef);
+  if (!publicSnapshot.exists() || publicSnapshot.data().status !== "published") throw new Error("This experience is no longer available.");
+  const proposal = publicSnapshot.data() as Proposal;
+  const allowed: Record<string, string[]> = {
+    romance: ["no"],
+    apology: ["hear-you", "need-time", "talk"],
+    closure: ["acknowledge", "talk", "need-time", "no-contact"],
+  };
+  if (responseType !== "yes" && !allowed[proposal.experienceType || "romance"]?.includes(responseType)) {
+    throw new Error("Choose a response available for this experience.");
+  }
+  const visitorId = await visitorHash();
+  const responseRef = doc(db!, "proposalResponses", `${proposal.id}_${visitorId}`);
+  return runTransaction(db!, async (transaction) => {
+    const existing = await transaction.get(responseRef);
+    if (existing.exists()) return { recorded: false };
+    transaction.set(responseRef, {
+      proposalId: proposal.id, slug, responseType, visitorId, createdAt: serverTimestamp(),
+    });
+    return { recorded: true };
+  });
 }
 export async function fetchAnalytics(proposalId: string) {
   needFirebase();
-  const result = await getDoc(doc(db!, "proposalAnalytics", proposalId));
-  const data = result.exists() ? result.data() : {};
+  const [visitors, responses] = await Promise.all([
+    getDocs(query(collection(db!, "proposalVisitors"), where("proposalId", "==", proposalId))),
+    getDocs(query(collection(db!, "proposalResponses"), where("proposalId", "==", proposalId))),
+  ]);
+  const responsesByType = responses.docs.reduce<Record<string, number>>((counts, item) => {
+    const type = item.data().responseType as string;
+    counts[type] = (counts[type] || 0) + 1;
+    return counts;
+  }, {});
+  const millis = (value: unknown) => {
+    if (typeof value === "number") return value;
+    if (value && typeof value === "object" && "toMillis" in value && typeof value.toMillis === "function") return value.toMillis();
+    return 0;
+  };
+  const lastViewedAt = Math.max(0, ...visitors.docs.map((item) => millis(item.data().lastViewedAt)));
+  const lastResponseAt = Math.max(0, ...responses.docs.map((item) => millis(item.data().createdAt)));
   return {
-    totalViews: Number(data.totalViews || 0),
-    uniqueViews: Number(data.uniqueViews || 0),
-    yesResponses: Number(data.yesResponses || 0),
-    lastViewedAt: Number(data.lastViewedAt || 0),
-    lastResponseAt: Number(data.lastResponseAt || 0),
+    totalViews: visitors.docs.reduce((sum, item) => sum + Number(item.data().totalViews || 0), 0),
+    uniqueViews: visitors.size,
+    yesResponses: responsesByType.yes || 0,
+    totalResponses: responses.size,
+    responsesByType,
+    lastViewedAt,
+    lastResponseAt,
   };
 }
 export async function removeProposal(proposalId: string) {
   needFirebase();
-  await httpsCallable(functions!, "unpublishProposal")({ proposalId });
-  await deleteDoc(doc(db!, "proposals", proposalId));
+  const proposalRef = doc(db!, "proposals", proposalId);
+  const proposal = await getDoc(proposalRef);
+  if (!proposal.exists() || proposal.data().ownerId !== auth!.currentUser?.uid) {
+    throw new Error("You can only delete your own experiences.");
+  }
+  if (proposal.data().status === "published") await unpublishProposal(proposalId);
+  const [responses, visitors] = await Promise.all([
+    getDocs(query(collection(db!, "proposalResponses"), where("proposalId", "==", proposalId))),
+    getDocs(query(collection(db!, "proposalVisitors"), where("proposalId", "==", proposalId))),
+  ]);
+  await Promise.all([...responses.docs, ...visitors.docs].map((item) => deleteDoc(item.ref)));
+  await deleteDoc(doc(db!, "proposalAnalytics", proposalId));
+  await deleteDoc(proposalRef);
 }
 export async function uploadProposalImage(file: File, userId: string, proposalId: string) {
   needFirebase();
@@ -124,13 +299,51 @@ export async function uploadProposalImage(file: File, userId: string, proposalId
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read this image.")); };
     img.src = url;
   });
-  const uploaded = await uploadBytes(ref(storage!, `users/${userId}/proposals/${proposalId}/${crypto.randomUUID()}.webp`), image, { contentType: "image/webp" });
-  return getDownloadURL(uploaded.ref);
+  return uploadMedia(image, "image", `users/${userId}/proposals/${proposalId}`, `${crypto.randomUUID()}.webp`);
 }
 export async function uploadProposalMusic(file: File, userId: string, proposalId: string) {
-  needFirebase();
   if (!/^audio\/(mpeg|mp4|wav|x-wav|ogg)$/.test(file.type) || file.size > 15 * 1024 * 1024) throw new Error("Choose an MP3, M4A, WAV or OGG audio file under 15 MB.");
   const extensions: Record<string, string> = { "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg" };
-  const uploaded = await uploadBytes(ref(storage!, `users/${userId}/proposals/${proposalId}/${crypto.randomUUID()}.${extensions[file.type]}`), file, { contentType: file.type });
-  return getDownloadURL(uploaded.ref);
+  return uploadMedia(file, "video", `users/${userId}/proposals/${proposalId}`, `${crypto.randomUUID()}.${extensions[file.type]}`);
+}
+export async function uploadProposalVoice(recording: Blob, userId: string, proposalId: string) {
+  const contentType = recording.type.split(";")[0].toLowerCase();
+  const extensions: Record<string, string> = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg" };
+  if (!extensions[contentType] || recording.size === 0 || recording.size > 15 * 1024 * 1024) {
+    throw new Error("Record a voice note in a supported audio format under 15 MB.");
+  }
+  return uploadMedia(recording, "video", `users/${userId}/proposals/${proposalId}`, `voice-${crypto.randomUUID()}.${extensions[contentType]}`);
+}
+export async function uploadProposalVideo(file: File, userId: string, proposalId: string) {
+  if (!/^video\/(mp4|webm|quicktime)$/.test(file.type) || file.size > 50 * 1024 * 1024) {
+    throw new Error("Choose an MP4, WebM or MOV video under 50 MB.");
+  }
+  const extension = file.type === "video/quicktime" ? "mov" : file.type.split("/")[1];
+  return uploadMedia(file, "video", `users/${userId}/proposals/${proposalId}`, `video-${crypto.randomUUID()}.${extension}`);
+}
+export async function uploadChatAttachment(file: File, userId: string, proposalId: string) {
+  if (file.type.startsWith("image/")) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
+      throw new Error("Choose a JPEG, PNG or WebP image under 8 MB.");
+    }
+    return {
+      type: "image" as const,
+      url: await uploadMedia(file, "image", `chats/${proposalId}/${userId}`, `image-${crypto.randomUUID()}`),
+    };
+  }
+  if (/^video\/(mp4|webm|quicktime)$/.test(file.type) && file.size <= 50 * 1024 * 1024) {
+    return {
+      type: "video" as const,
+      url: await uploadMedia(file, "video", `chats/${proposalId}/${userId}`, `video-${crypto.randomUUID()}`),
+    };
+  }
+  throw new Error("Choose a JPEG, PNG, WebP, MP4, WebM or MOV attachment within the size limit.");
+}
+export async function uploadChatVoice(recording: Blob, userId: string, proposalId: string) {
+  const contentType = recording.type.split(";")[0].toLowerCase();
+  const extensions: Record<string, string> = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg" };
+  if (!extensions[contentType] || recording.size === 0 || recording.size >= 8 * 1024 * 1024) {
+    throw new Error("Record a voice note in a supported audio format under 8 MB.");
+  }
+  return uploadMedia(recording, "video", `chats/${proposalId}/${userId}`, `voice-${crypto.randomUUID()}.${extensions[contentType]}`);
 }

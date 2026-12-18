@@ -7,7 +7,20 @@ service firebase.storage {
         && ((request.resource.size < 8 * 1024 * 1024
           && request.resource.contentType.matches('image/(jpeg|png|webp)'))
           || (request.resource.size < 15 * 1024 * 1024
-          && request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav|ogg)')));
+          && request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav|ogg|webm)')));
+    }
+    match /proposal-chats/{proposalId}/{uid}/{fileName} {
+      function isParticipant() {
+        let proposal = firestore.get(/databases/(default)/documents/proposals/$(proposalId));
+        let chat = firestore.get(/databases/(default)/documents/proposalChats/$(proposalId));
+        return request.auth != null
+          && (proposal.data.ownerId == request.auth.uid || chat.data.recipientUid == request.auth.uid);
+      }
+      allow read: if isParticipant();
+      allow write: if isParticipant()
+        && request.auth.uid == uid
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('audio/(mpeg|mp4|wav|x-wav|ogg|webm)');
     }
   }
 }

@@ -1,14 +1,183 @@
 import { createHash } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { getStorage } from "firebase-admin/storage";
 import { onDocumentDeleted } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
 initializeApp();
 const db = getFirestore();
-const callableOptions = { region: "us-central1", enforceAppCheck: true };
+const callableOptions = { region: "us-central1", enforceAppCheck: false };
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+){0,7}$/;
+const themeIds = [
+  "deep-darkness", "photo-memories", "award-ceremony",
+  "premiere", "favourite-track", "movie-poster", "golden-ticket", "breaking-news",
+  "on-air", "the-story", "conversation", "the-match", "the-gallery", "our-route",
+  "special-email", "achievement", "player-two", "big-question", "unlock-me",
+  "pick-a-card", "your-future", "passport", "boarding-pass",
+  "classic", "garden", "midnight", "minimal", "sunset", "champagne",
+];
+
+function proposalText(value: unknown, field: string, maximum: number): string {
+  if (typeof value !== "string" || value.length > maximum) {
+    throw new HttpsError("invalid-argument", `Check the ${field} and try saving again.`);
+  }
+  return value;
+}
+
+function proposalId(value: unknown): string {
+  if (typeof value !== "string" || value.length > 150 || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new HttpsError("invalid-argument", "Proposal not found.");
+  }
+  return value;
+}
+
+export const saveProposal = onCall(callableOptions, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to save this experience.");
+  const proposal = request.data?.proposal;
+  if (!proposal || typeof proposal !== "object" || Array.isArray(proposal)) {
+    throw new HttpsError("invalid-argument", "The experience could not be saved.");
+  }
+
+  const id = proposalId(proposal.id);
+  if (proposal.ownerId !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only save your own experiences.");
+  }
+  const proposalRef = db.doc(`proposals/${id}`);
+  const existing = await proposalRef.get();
+  const current = existing.data();
+  if (current && current.ownerId !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only save your own experiences.");
+  }
+
+  const experienceType = proposal.experienceType ?? "romance";
+  if (!["romance", "apology", "closure", "page"].includes(experienceType)) {
+    throw new HttpsError("invalid-argument", "Choose a valid experience type.");
+  }
+  if (typeof proposal.themeId !== "string" || !themeIds.includes(proposal.themeId)) {
+    throw new HttpsError("invalid-argument", "Choose one of the available themes.");
+  }
+  const status = proposal.status;
+  const slug = proposal.slug;
+  if (existing.exists) {
+    if (status !== current?.status || slug !== current?.slug || proposal.publishedAt !== current?.publishedAt) {
+      throw new HttpsError("failed-precondition", "Publishing details can only be changed through the publish controls.");
+    }
+  } else if (status !== "draft" || slug !== "") {
+    throw new HttpsError("failed-precondition", "A new experience must be saved as a draft first.");
+  }
+  if (status !== "draft" && status !== "published") {
+    throw new HttpsError("invalid-argument", "Choose a valid experience status.");
+  }
+  if (typeof slug !== "string" || (slug !== "" && !slugPattern.test(slug))) {
+    throw new HttpsError("invalid-argument", "Choose a valid link name.");
+  }
+
+  const settings = proposal.settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    throw new HttpsError("invalid-argument", "Experience settings are incomplete.");
+  }
+  const now = Date.now();
+  const saved = {
+    id,
+    ownerId: request.auth.uid,
+    experienceType,
+    title: proposalText(proposal.title, "title", 80),
+    recipientName: proposalText(proposal.recipientName, "recipient’s name", 70),
+    senderName: proposalText(proposal.senderName, "your name", 70),
+    relationshipType: proposalText(proposal.relationshipType, "relationship type", 140),
+    proposalQuestion: proposalText(proposal.proposalQuestion, "question", 140),
+    introductionMessage: proposalText(proposal.introductionMessage, "introduction", 240),
+    pageHeading: proposalText(proposal.pageHeading ?? "", "page heading", 100),
+    pageBody: proposalText(proposal.pageBody ?? "", "page text", 6000),
+    yesButtonText: proposalText(proposal.yesButtonText, "yes button", 50),
+    noButtonText: proposalText(proposal.noButtonText, "no button", 50),
+    congratulatoryHeading: proposalText(proposal.congratulatoryHeading, "celebration heading", 70),
+    congratulatoryMessage: proposalText(proposal.congratulatoryMessage, "celebration message", 400),
+    signature: proposalText(proposal.signature, "sign-off", 70),
+    themeId: proposal.themeId,
+    slug,
+    status,
+    createdAt: current?.createdAt ?? (typeof proposal.createdAt === "number" ? proposal.createdAt : now),
+    updatedAt: now,
+    ...(typeof proposal.publishedAt === "number" ? { publishedAt: proposal.publishedAt } : {}),
+    backgroundImage: publicUrl(proposal.backgroundImage, "background image"),
+    coupleImage: publicUrl(proposal.coupleImage, "couple image"),
+    backgroundMusic: publicUrl(proposal.backgroundMusic, "background music"),
+    voiceRecordingUrl: publicUrl(proposal.voiceRecordingUrl, "voice recording"),
+    videoUrl: publicUrl(proposal.videoUrl, "video"),
+    settings: {
+      movingNo: settings.movingNo === true,
+      playfulMessages: settings.playfulMessages === true,
+      confetti: settings.confetti === true,
+      floatingHearts: settings.floatingHearts === true,
+      musicAfterYes: settings.musicAfterYes === true,
+    },
+  };
+  await proposalRef.set(saved, { merge: true });
+  return saved;
+});
+
+export const saveUserProfile = onCall(callableOptions, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to update your account.");
+  const displayName = proposalText(request.data?.displayName, "name", 80);
+  const photoURL = publicUrl(request.data?.photoURL, "profile photo");
+  await db.doc(`users/${request.auth.uid}`).set({
+    uid: request.auth.uid,
+    displayName,
+    email: typeof request.auth.token.email === "string" ? request.auth.token.email : "",
+    photoURL,
+    updatedAt: Date.now(),
+  }, { merge: true });
+  return { ok: true };
+});
+
+export const fetchProposals = onCall(callableOptions, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to view your experiences.");
+  const snapshot = await db.collection("proposals")
+    .where("ownerId", "==", request.auth.uid)
+    .orderBy("updatedAt", "desc")
+    .get();
+  return snapshot.docs.map((item) => item.data());
+});
+
+export const fetchPublicProposal = onCall(callableOptions, async (request) => {
+  const slug = requireSlug(request.data?.slug);
+  const snapshot = await db.doc(`publicProposals/${slug}`).get();
+  if (!snapshot.exists || snapshot.data()?.status !== "published") return null;
+  return snapshot.data();
+});
+
+export const fetchProposalAnalytics = onCall(callableOptions, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to view analytics.");
+  const id = proposalId(request.data?.proposalId);
+  const proposal = await db.doc(`proposals/${id}`).get();
+  if (!proposal.exists || proposal.data()?.ownerId !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only view analytics for your own experiences.");
+  }
+  const analytics = await db.doc(`proposalAnalytics/${id}`).get();
+  return analytics.exists ? analytics.data() : {};
+});
+
+export const deleteProposal = onCall(callableOptions, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to delete this experience.");
+  const id = proposalId(request.data?.proposalId);
+  const proposalRef = db.doc(`proposals/${id}`);
+  await db.runTransaction(async (transaction) => {
+    const proposal = await transaction.get(proposalRef);
+    if (!proposal.exists || proposal.data()?.ownerId !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "You can only delete your own experiences.");
+    }
+    const slug = proposal.data()?.slug;
+    if (typeof slug === "string" && slug) {
+      const reservationRef = db.doc(`slugReservations/${slug}`);
+      const reservation = await transaction.get(reservationRef);
+      if (reservation.exists && reservation.data()?.proposalId === id) transaction.delete(reservationRef);
+      transaction.delete(db.doc(`publicProposals/${slug}`));
+    }
+    transaction.delete(proposalRef);
+  });
+  return { deleted: true };
+});
 
 function visitorHash(value: unknown) {
   if (typeof value !== "string" || value.length < 10 || value.length > 100) {
@@ -61,7 +230,9 @@ export const publishProposal = onCall(callableOptions, async (request) => {
     const congratulatoryMessage = publicText(data.congratulatoryMessage, "celebration message", 400);
     const signature = publicText(data.signature, "sign-off", 70);
     const relationshipType = publicText(data.relationshipType, "relationship type", 140);
-    const themeIds = ["classic", "garden", "midnight", "minimal", "sunset", "champagne"];
+    const experienceType = data.experienceType === "apology" || data.experienceType === "closure" || data.experienceType === "page" ? data.experienceType : "romance";
+    const pageHeading = publicText(data.pageHeading ?? "", "page heading", 100, experienceType === "page");
+    const pageBody = publicText(data.pageBody ?? "", "page text", 6000, experienceType === "page");
     if (typeof data.themeId !== "string" || !themeIds.includes(data.themeId)) throw new HttpsError("failed-precondition", "Choose one of the available themes.");
     let reservationRef = db.doc(`slugReservations/${publishedSlug}`);
     let reservation = await transaction.get(reservationRef);
@@ -89,8 +260,11 @@ export const publishProposal = onCall(callableOptions, async (request) => {
       recipientName,
       senderName,
       relationshipType,
+      experienceType,
       proposalQuestion,
       introductionMessage,
+      pageHeading,
+      pageBody,
       yesButtonText,
       noButtonText,
       congratulatoryHeading,
@@ -103,6 +277,8 @@ export const publishProposal = onCall(callableOptions, async (request) => {
       backgroundImage: publicUrl(data.backgroundImage, "background image"),
       coupleImage: publicUrl(data.coupleImage, "couple image"),
       backgroundMusic: publicUrl(data.backgroundMusic, "background music"),
+      voiceRecordingUrl: publicUrl(data.voiceRecordingUrl, "voice recording"),
+      videoUrl: publicUrl(data.videoUrl, "video"),
       settings: {
         movingNo: data.settings?.movingNo === true,
         playfulMessages: data.settings?.playfulMessages === true,
@@ -176,11 +352,43 @@ export const recordYesResponse = onCall(callableOptions, async (request) => {
     if (response.exists) return false;
     transaction.create(responseRef, { proposalId, responseType: "yes", createdAt });
     transaction.set(analyticsRef, {
-      yesResponses: FieldValue.increment(1), lastResponseAt: createdAt,
+      yesResponses: FieldValue.increment(1), totalResponses: FieldValue.increment(1), lastResponseAt: createdAt,
     }, { merge: true });
     return true;
   });
   return { recorded };
+});
+
+export const recordExperienceResponse = onCall(callableOptions, async (request) => {
+ const slug = requireSlug(request.data.slug);
+ const visitorId = visitorHash(request.data.visitorId);
+ const responseType = request.data.responseType;
+ const publicRef = db.doc(`publicProposals/${slug}`);
+ const proposalSnap = await publicRef.get();
+ if (!proposalSnap.exists || proposalSnap.data()?.status !== "published") throw new HttpsError("not-found", "This experience is no longer available.");
+ const data = proposalSnap.data()!;
+ const type = data.experienceType === "apology" || data.experienceType === "closure" ? data.experienceType : "romance";
+ const allowedResponses: Record<string, string[]> = {
+   apology: ["hear-you", "need-time", "talk"],
+   closure: ["acknowledge", "talk", "need-time", "no-contact"],
+ };
+ if (!allowedResponses[type]?.includes(responseType)) throw new HttpsError("invalid-argument", "Choose a response available for this experience.");
+ const proposalId = data.id as string;
+ const responseRef = db.doc(`proposalResponses/${proposalId}_${visitorId}`);
+ const analyticsRef = db.doc(`proposalAnalytics/${proposalId}`);
+ const createdAt = Date.now();
+ const recorded = await db.runTransaction(async (transaction) => {
+   const response = await transaction.get(responseRef);
+   if (response.exists) return false;
+   transaction.create(responseRef, { proposalId, responseType, createdAt });
+   transaction.set(analyticsRef, {
+     totalResponses: FieldValue.increment(1),
+     responsesByType: { [responseType]: FieldValue.increment(1) },
+     lastResponseAt: createdAt,
+   }, { merge: true });
+   return true;
+ });
+ return { recorded };
 });
 
 export const getAdminOverview = onCall(callableOptions, async (request) => {
@@ -195,10 +403,6 @@ export const getAdminOverview = onCall(callableOptions, async (request) => {
 
 export const cleanDeletedProposal = onDocumentDeleted("proposals/{proposalId}", async (event) => {
   const proposalId = event.params.proposalId as string;
-  const ownerId = event.data?.data()?.ownerId;
-  if (typeof ownerId === "string") {
-    await getStorage().bucket().deleteFiles({ prefix: `users/${ownerId}/proposals/${proposalId}/` });
-  }
   for (const collectionName of ["proposalResponses", "proposalVisitors"]) {
     let remaining = await db.collection(collectionName).where("proposalId", "==", proposalId).limit(400).get();
     while (!remaining.empty) {
