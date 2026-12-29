@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, Heart, LoaderCircle, Sparkles, WandSparkles } from "lucide-react";
+import { Check, Copy, Heart, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { generatePickupLines, getPickupUsage, PickupLineApiError, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
 import "./PickupLines.css";
 
@@ -7,7 +7,7 @@ const styles: { id: PickupLineStyle; name: string; example: string }[] = [
   { id: "romantic", name: "Romantic", example: "Warm & sincere" },
   { id: "funny", name: "Funny", example: "Light & playful" },
   { id: "smooth", name: "Smooth", example: "Confident & charming" },
-  { id: "cheesy", name: "Cheesy", example: "Cute & unapologetic" },
+  { id: "flirty", name: "Flirty", example: "Playful & charming" },
   { id: "ghanaian-pidgin", name: "Ghanaian Pidgin", example: "Local flavour" },
 ];
 
@@ -63,8 +63,6 @@ export default function PickupLines() {
     <div className="pickup-orb pickup-orb-two" aria-hidden="true" />
     <div className="pickup-content">
       <header className="pickup-heading">
-        <span className="pickup-heading-icon"><WandSparkles size={20} /></span>
-        <p className="pickup-eyebrow">A LITTLE HELP WITH THE FIRST WORDS</p>
         <h1>Pick up lines</h1>
         <p className="pickup-subtitle">A little charm, made personal. Pick a vibe and we’ll dream up five fresh lines for you.</p>
       </header>
@@ -95,14 +93,14 @@ export default function PickupLines() {
         <div className="pickup-form-footer">
           <p>{context.length}/120 · No names needed</p>
           <button className="pickup-generate" type="submit" disabled={loading || usage?.remaining === 0}>
-            {loading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding the words…</> : <><Sparkles size={17} /> {lines.length ? "Generate five more" : "Generate five lines"}</>}
+            {loading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding the words…</> : lines.length ? <><RefreshCw size={16} /> Generate five more</> : <><Sparkles size={17} /> Generate five lines</>}
           </button>
         </div>
       </form>
 
       <section className="pickup-results" aria-live="polite" aria-busy={loading}>
         <div className="pickup-results-heading">
-          <div><p className="pickup-eyebrow">MADE FOR YOUR MOMENT</p><h2>Your lines</h2></div>
+          <div><h2>Your lines</h2></div>
           {usage && <span className="pickup-usage">{usage.remaining} of {usage.limit} left today</span>}
         </div>
         {error && <p className="pickup-error" role="alert">{error}</p>}
@@ -126,7 +124,6 @@ export default function PickupLines() {
       </section>
 
       <footer className="pickup-footer">
-        <span><Heart size={14} /> Keep it kind. The best lines leave room for a real conversation.</span>
         <span>{usage ? `Resets ${new Date(usage.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" })}` : "Five generations per day · resets at midnight UTC"}</span>
       </footer>
     </div>

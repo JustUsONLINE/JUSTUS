@@ -160,7 +160,7 @@ test("daily limit blocks generation before calling Gemini", async () => {
 test("failed upstream generation refunds its reservation", async () => {
   const { request, state } = await createHarness({ modelFailure: true });
   const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty" }),
   });
   assert.equal(response.status, 502);
   assert.equal(state.reserves, 1);
@@ -207,7 +207,7 @@ test("Gemini timeout is reported as a gateway timeout and refunded", async () =>
 test("failed generation reports when the quota refund also fails", async () => {
   const { request, state } = await createHarness({ modelFailure: true, refundFailure: true });
   const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty" }),
   });
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /could not be restored automatically/);

@@ -1,6 +1,6 @@
 import { auth } from "./firebase";
 
-export type PickupLineStyle = "romantic" | "funny" | "smooth" | "cheesy" | "ghanaian-pidgin";
+export type PickupLineStyle = "romantic" | "funny" | "smooth" | "flirty" | "ghanaian-pidgin";
 export type PickupUsage = { used: number; limit: number; remaining: number; resetAt: string };
 type PickupResponse = { lines: string[]; usage: PickupUsage };
 

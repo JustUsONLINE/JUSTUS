@@ -3,12 +3,12 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 
-const styles = new Set(["romantic", "funny", "smooth", "cheesy", "ghanaian-pidgin"]);
+const styles = new Set(["romantic", "funny", "smooth", "flirty", "ghanaian-pidgin"]);
 const styleDescriptions = {
   romantic: "romantic, sincere, tender and not overly intense",
   funny: "witty, playful and genuinely light-hearted",
   smooth: "confident, charming and natural rather than boastful",
-  cheesy: "adorably corny, clever and knowingly sweet",
+  flirty: "playful, charming, lightly teasing and respectful",
   "ghanaian-pidgin": "natural Ghanaian Pidgin English, affectionate and locally grounded without caricature",
 };
 const invalidTokenCodes = new Set([

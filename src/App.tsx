@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Copy, ExternalLink, Heart,
   KeyRound, LayoutDashboard, LoaderCircle, LogOut, Menu, Plus, Search, Settings,
-  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Sparkles,
+  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Cake, Quote,
 } from "lucide-react";
 import { onAuthStateChanged, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
@@ -344,9 +344,9 @@ function DashboardShell({ user, active, children }: { user: User; active: string
     { label: "My experiences", to: "/proposals", icon: <Heart size={17} /> },
     { label: "Proposal", to: "/proposals/new", icon: <Heart size={17} /> },
     { label: "Apologies", to: "/apologies", icon: <MessageCircleHeart size={17} /> },
-    { label: "Birthdays", to: "/birthdays", icon: <Heart size={17} /> },
+    { label: "Birthdays", to: "/birthdays", icon: <Cake size={17} /> },
     { label: "Breakup", to: "/breakup", icon: <ArrowRight size={17} /> },
-    { label: "Pick up lines", to: "/pickup-lines", icon: <Sparkles size={17} /> },
+    { label: "Pick up lines", to: "/pickup-lines", icon: <Quote size={17} /> },
     { label: "Pages", to: "/pages", icon: <FilePlus2 size={17} /> },
     { label: "Analytics", to: "/analytics", icon: <ChartNoAxesColumn size={17} /> },
     { label: "Account settings", to: "/settings", icon: <Settings size={17} /> },

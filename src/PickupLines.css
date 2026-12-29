@@ -16,8 +16,6 @@
 .pickup-orb-two { bottom: -230px; left: -140px; width: 460px; }
 .pickup-content { width: min(840px, 100%); margin: 0 auto; }
 .pickup-heading { max-width: 670px; margin: 0 auto 32px; text-align: center; }
-.pickup-heading-icon { display: grid; width: 48px; height: 48px; place-items: center; margin: 0 auto 17px; border: 1px solid #ffffff72; border-radius: 16px; background: #ffffff16; color: #ff88ba; box-shadow: inset 0 1px #ffffff30; backdrop-filter: blur(14px); }
-.pickup-eyebrow { margin: 0; color: #f1bfd7; font-size: .67rem; font-weight: 800; letter-spacing: .18em; line-height: 1.6; }
 .pickup-heading h1 { margin: 9px 0; color: #fff !important; font-family: var(--serif); font-size: clamp(2.4rem, 5vw, 3.9rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.06; }
 .pickup-subtitle { max-width: 560px; margin: 0 auto; color: #e0e9f5; font-size: .98rem; line-height: 1.75; }
 .pickup-controls, .pickup-results { border: 1px solid #ffffff7a; border-radius: 24px; background: linear-gradient(145deg, #ffffff1b, #ffffff0c); box-shadow: inset 0 1px #ffffff26, 0 20px 60px #020b1a2e; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
@@ -56,9 +54,8 @@
 .pickup-empty p { margin: 12px 0 4px; color: #fff; font-size: .9rem; font-weight: 700; }
 .pickup-empty small { max-width: 390px; color: #d4deed; font-size: .76rem; line-height: 1.6; }
 .pickup-error { margin: 16px 0 0; padding: 11px 13px; border: 1px solid #ffb2c7; border-radius: 14px; background: #a335573d; color: #fff; font-size: .82rem; line-height: 1.55; }
-.pickup-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 15px; color: #d4deed; font-size: .68rem; line-height: 1.55; }
+.pickup-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 20px; margin-top: 15px; color: #d4deed; font-size: .68rem; line-height: 1.55; }
 .pickup-footer span { display: inline-flex; align-items: center; gap: 7px; }
-.pickup-footer span:first-child svg { flex: 0 0 auto; color: #ff9ac4; }
 .pickup-spin { animation: pickup-spin 1s linear infinite; }
 @keyframes pickup-spin { to { transform: rotate(360deg); } }
 @media (max-width: 1100px) {
