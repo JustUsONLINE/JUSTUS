@@ -120,8 +120,6 @@ export function createApp({ adminAuth, usageStore, openai, model, allowedOrigins
                 lines: {
                   type: "array",
                   items: { type: "string" },
-                  minItems: 5,
-                  maxItems: 5,
                 },
               },
               required: ["lines"],
@@ -144,10 +142,23 @@ export function createApp({ adminAuth, usageStore, openai, model, allowedOrigins
         logger.error("Failed to refund an unsuccessful pickup-line generation.", refundError);
       }
       logger.error("Pickup-line generation failed.", error);
+      const providerStatus = error?.status;
+      const providerFailure = providerStatus === 401
+        ? { code: "OPENAI_AUTH_ERROR", error: "The AI service rejected its API key. Check OPENAI_API_KEY in Render." }
+        : providerStatus === 403
+          ? { code: "OPENAI_ACCESS_ERROR", error: "The AI service account does not have access to the configured model. Check OPENAI_MODEL access in your OpenAI project." }
+          : providerStatus === 404
+            ? { code: "OPENAI_MODEL_NOT_FOUND", error: "The configured AI model was not found. Check the OPENAI_MODEL value in Render." }
+            : providerStatus === 429
+              ? { code: "OPENAI_RATE_LIMIT", error: "The AI service is out of quota or temporarily rate-limited. Check OpenAI API billing and usage limits." }
+              : providerStatus === 400
+                ? { code: "OPENAI_REQUEST_ERROR", error: "The AI service rejected its request. Check that OPENAI_MODEL is available and supports the Responses API." }
+                : { code: "GENERATION_FAILED", error: "The lines couldn’t be generated right now. Please try again." };
       res.status(refunded ? 502 : 503).json({
-        error: refunded
-          ? "The lines couldn’t be generated right now. Your daily allowance has not been used; please try again."
-          : "The lines couldn’t be generated, and your daily allowance could not be restored automatically. Please contact support if your remaining count looks incorrect.",
+        ...providerFailure,
+        ...(refunded ? {} : {
+          error: `${providerFailure.error} Your daily allowance could not be restored automatically; please contact support if your remaining count looks incorrect.`,
+        }),
       });
     }
   });

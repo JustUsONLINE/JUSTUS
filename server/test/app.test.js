@@ -19,7 +19,7 @@ async function createHarness({
   refundFailure = false,
   authFailure = false,
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, openaiCalls: 0, model: null };
+  const state = { used: 0, reserves: 0, refunds: 0, openaiCalls: 0, model: null, schema: null };
   const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
   const app = createApp({
     adminAuth: {
@@ -52,7 +52,12 @@ async function createHarness({
         async create(options) {
           state.openaiCalls += 1;
           state.model = options.model;
-          if (openaiFailure) throw new Error("upstream unavailable");
+          state.schema = options.text.format.schema;
+          if (openaiFailure) {
+            const error = new Error("upstream unavailable");
+            if (typeof openaiFailure === "number") error.status = openaiFailure;
+            throw error;
+          }
           return { output_text: JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] }) };
         },
       },
@@ -114,6 +119,12 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(result.usage.used, 1);
   assert.equal(state.model, "test-model");
   assert.equal(state.openaiCalls, 1);
+  assert.deepEqual(state.schema, {
+    type: "object",
+    additionalProperties: false,
+    properties: { lines: { type: "array", items: { type: "string" } } },
+    required: ["lines"],
+  });
 });
 
 test("invalid styles and oversized context do not consume quota", async () => {
@@ -150,6 +161,19 @@ test("failed upstream generation refunds its reservation", async () => {
   });
   assert.equal(response.status, 502);
   assert.equal(state.reserves, 1);
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+});
+
+test("OpenAI request errors are explained without consuming quota", async () => {
+  const { request, state } = await createHarness({ openaiFailure: 400 });
+  const response = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  });
+  assert.equal(response.status, 502);
+  const result = await response.json();
+  assert.equal(result.code, "OPENAI_REQUEST_ERROR");
+  assert.match(result.error, /OPENAI_MODEL/);
   assert.equal(state.refunds, 1);
   assert.equal(state.used, 0);
 });

@@ -18,15 +18,26 @@ async function request<T>(path: string, body?: Record<string, string>): Promise<
   const user = auth?.currentUser;
   if (!user) throw new Error("Sign in to generate pickup lines.");
   const token = await user.getIdToken();
-  const response = await fetch(`${apiBase}${path}`, {
-    method: body ? "POST" : "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(path.endsWith("/generate") ? 45_000 : 12_000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (reason) {
+    if (reason instanceof DOMException && reason.name === "TimeoutError") {
+      throw new Error("The pickup-line service is taking longer than expected to start. Please try again shortly.");
+    }
+    if (reason instanceof TypeError || reason instanceof DOMException && reason.name === "AbortError") {
+      throw new Error("Could not connect to the pickup-line service. It may be waking after inactivity; please wait a moment and try again.");
+    }
+    throw reason;
+  }
   const result = await response.json() as Partial<PickupResponse> & { error?: string };
   if (!response.ok) {
     throw new PickupLineApiError(result.error || "Could not reach the pickup-line service.", response.status, result.usage);

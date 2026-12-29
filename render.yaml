@@ -15,7 +15,7 @@ services:
       - key: DAILY_GENERATION_LIMIT
         value: "5"
       - key: FRONTEND_ORIGINS
-        value: https://justusgh.online,https://www.justusgh.online,https://just-us-667d9.web.app
+        value: http://localhost:5173,https://justusgh.online,https://www.justusgh.online,https://just-us-667d9.web.app
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
