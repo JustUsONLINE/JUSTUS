@@ -48,26 +48,20 @@ async function createHarness({
       },
     },
     aiClient: {
-      chat: {
-        completions: {
-          async create(options) {
-            state.modelCalls += 1;
-            state.model = options.model;
-            state.schema = options.response_format;
-            if (modelFailure) {
-              const error = new Error("upstream unavailable");
-              if (typeof modelFailure === "number") error.status = modelFailure;
-              throw error;
-            }
-            return {
-              choices: [{
-                message: {
-                  content: JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] }),
-                },
-              }],
-            };
-          },
-        },
+      async generateContent(options) {
+        state.modelCalls += 1;
+        state.model = options.model;
+        state.schema = options;
+        if (modelFailure) {
+          const error = new Error("upstream unavailable");
+          if (typeof modelFailure === "number") error.status = modelFailure;
+          if (modelFailure === "empty") {
+            error.code = "GEMINI_EMPTY_RESPONSE";
+            error.message = "Gemini returned no text (MAX_TOKENS).";
+          }
+          throw error;
+        }
+        return JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] });
       },
     },
     model: "test-model",
@@ -127,7 +121,8 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(result.usage.used, 1);
   assert.equal(state.model, "test-model");
   assert.equal(state.modelCalls, 1);
-  assert.deepEqual(state.schema, { type: "json_object" });
+  assert.equal(state.schema.prompt.includes("exactly five"), true);
+  assert.equal(state.schema.signal instanceof AbortSignal, true);
 });
 
 test("invalid styles and oversized context do not consume quota", async () => {
@@ -177,6 +172,18 @@ test("Gemini request errors are explained without consuming quota", async () => 
   const result = await response.json();
   assert.equal(result.code, "GEMINI_REQUEST_ERROR");
   assert.match(result.error, /GEMINI_MODEL/);
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+});
+
+test("Gemini empty response is reported with its finish reason", async () => {
+  const { request, state } = await createHarness({ modelFailure: "empty" });
+  const response = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  });
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, "GEMINI_EMPTY_RESPONSE");
+  assert.equal(state.modelCalls, 1);
   assert.equal(state.refunds, 1);
   assert.equal(state.used, 0);
 });
