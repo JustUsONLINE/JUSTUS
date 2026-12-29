@@ -79,20 +79,24 @@ function getMusicEmbed(value: string | undefined) {
   return null;
 }
 
-function MusicEmbed({ value, started }: { value: string; started: boolean }) {
+function MusicEmbed({ value, started, onClose }: { value: string; started: boolean; onClose: () => void }) {
   const embed = getMusicEmbed(value);
   if (!embed || !started) return null;
-  return <div className="share-background-music" aria-hidden="true" data-provider={embed.provider}>
+  return <section className="share-background-music" data-provider={embed.provider} aria-label={`${embed.provider} song player`}>
+    <div className="share-background-music-heading">
+      <span>YOUR SONG · {embed.provider.toUpperCase()}</span>
+      <button type="button" onClick={onClose} aria-label="Close song player">×</button>
+    </div>
     <iframe
       src={embed.src}
       title={`${embed.provider} music player`}
-      width="1"
-      height="1"
-      tabIndex={-1}
+      width="100%"
+      height="152"
       allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
       referrerPolicy="strict-origin-when-cross-origin"
     />
-  </div>;
+    <p className="share-background-music-hint">If the song doesn’t start automatically, press play in the player.</p>
+  </section>;
 }
 
 function Photos({ proposal }: { proposal: Proposal }) {
@@ -256,6 +260,7 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
   const musicStartedRef = useRef(false);
   const yesButtonRef = useRef<HTMLButtonElement>(null);
   const noButtonRef = useRef<HTMLButtonElement>(null);
+  const noButtonPointerHandledRef = useRef(false);
   const memories = proposal.memories || [];
   const photos = [...new Set([proposal.backgroundImage || proposal.coupleImage || "", ...(proposal.mediaUrls || [])].filter(Boolean))];
   const title = fillName(proposal.proposalQuestion || proposal.title || "A little note for you", proposal);
@@ -419,12 +424,31 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
     setNoButtonPosition(position);
   };
 
+  const placeNoButtonBelowYes = () => {
+    const yesBounds = yesButtonRef.current?.getBoundingClientRect();
+    const button = noButtonRef.current;
+    if (!yesBounds || !button) return;
+    const width = button.offsetWidth || 140;
+    const height = button.offsetHeight || 40;
+    const padding = 12;
+    const left = Math.max(padding, Math.min(
+      yesBounds.left + (yesBounds.width - width) / 2,
+      window.innerWidth - width - padding,
+    ));
+    const belowTop = yesBounds.bottom + 12;
+    const top = belowTop + height <= window.innerHeight - padding
+      ? belowTop
+      : Math.max(padding, yesBounds.top - height - 12);
+    setNoButtonPosition({ left, top });
+  };
+
   useEffect(() => {
     if (!questionOpen || answerAccepted) {
       setNoButtonPosition(null);
+      noButtonPointerHandledRef.current = false;
       return;
     }
-    const frame = window.requestAnimationFrame(() => dodgeNoButton("mouse"));
+    const frame = window.requestAnimationFrame(placeNoButtonBelowYes);
     return () => window.cancelAnimationFrame(frame);
   }, [questionOpen, answerAccepted]);
 
@@ -444,7 +468,11 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
       {proposal.backgroundMusic && <button type="button" className="share-music-button" onClick={() => void playMusic()}>{musicOn ? "Pause music" : "Play music"}</button>}
       {musicError && <p role="alert" className="share-response-error">{musicError}</p>}
     </div>
-    {proposal.backgroundMusicUrl && <MusicEmbed value={proposal.backgroundMusicUrl} started={streamMusicStarted} />}
+    {proposal.backgroundMusicUrl && <MusicEmbed
+      value={proposal.backgroundMusicUrl}
+      started={streamMusicStarted}
+      onClose={() => setStreamMusicStarted(false)}
+    />}
     <ProposalLetterExperience proposal={proposal} preview={preview} onFlowersChange={onFlowerDecorationsChange}>
       <section className="proposal-question-card">
         <h1>The big question</h1>
@@ -488,12 +516,10 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
         className="proposal-answer-no"
         style={noButtonPosition ? { left: noButtonPosition.left, top: noButtonPosition.top } : { visibility: "hidden" }}
         aria-describedby="proposal-dialog-title"
-        onPointerEnter={(event) => dodgeNoButton(event.pointerType)}
         onPointerDown={(event) => {
-          if (event.pointerType !== "mouse") {
-            event.preventDefault();
-            dodgeNoButton(event.pointerType);
-          }
+          event.preventDefault();
+          noButtonPointerHandledRef.current = true;
+          dodgeNoButton(event.pointerType);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -503,7 +529,8 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
         }}
         onClick={(event) => {
           event.preventDefault();
-          dodgeNoButton("mouse");
+          if (!noButtonPointerHandledRef.current) dodgeNoButton("mouse");
+          noButtonPointerHandledRef.current = false;
         }}
         disabled={answerBusy}
       >No, I’m sorry</button>}

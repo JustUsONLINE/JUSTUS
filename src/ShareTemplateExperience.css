@@ -215,8 +215,11 @@
 .proposal-letter-toolbar .share-music-button { min-height: 34px; margin: 0; padding: 4px 10px; background: #fffdf0cc; font-size: .78rem; }
 .proposal-letter-toolbar .share-response-error { margin: 0; padding: 4px 8px; background: #fffdf0e8; }
 .proposal-letter-toolbar.has-stream-player { top: 12px; right: 14px; }
-.share-background-music { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
-.share-background-music iframe { display: block; width: 1px; height: 1px; border: 0; }
+.share-background-music { position: fixed; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 19; width: min(390px, calc(100vw - 24px)); overflow: hidden; border: 1px solid #e8cbd8; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px #36162435; color: #56363b; }
+.share-background-music-heading { display: flex; min-height: 38px; align-items: center; justify-content: space-between; padding: 4px 10px 4px 14px; color: #865267; font-size: .68rem; font-weight: 800; letter-spacing: .12em; }
+.share-background-music-heading button { display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: #f8edf1; color: #704755; font-size: 1.25rem; line-height: 1; cursor: pointer; }
+.share-background-music iframe { display: block; width: 100%; height: 152px; border: 0; }
+.share-background-music-hint { margin: 0; padding: 7px 12px 9px; color: #795965; font-size: .72rem; text-align: center; }
 .proposal-letter-layout { position: relative; display: flex; width: 100%; height: auto; min-height: 0; flex-direction: column; margin: 0; padding-bottom: clamp(100px, 16vw, 190px); background: linear-gradient(180deg, #fff 0%, #fff8fb 30%, #f5cadb 70%, #f8dce7 88%, #fff 100%); }
 .proposal-letter-page { position: relative; flex: 0 0 auto; width: 100%; height: auto; aspect-ratio: 4200 / 4950; overflow: hidden; container-type: inline-size; touch-action: pan-y; }
 .proposal-letter-art { display: block; width: 100%; height: auto; }
@@ -266,7 +269,7 @@
 .proposal-answer-yes { position: absolute; top: 50%; left: 50%; width: min(90%, 320px); transform: translate(-50%, -50%); }
 .proposal-answer-yes:hover { transform: translate(-50%, calc(-50% - 2px)); }
 .proposal-answer-yes:disabled, .proposal-answer-no:disabled { cursor: wait; opacity: .65; }
-.proposal-answer-no { position: fixed; z-index: 21; left: 12px; top: 12px; min-height: 38px; padding: 7px 12px; border: 1px solid #d7b7c3; border-radius: 999px; background: #fff; color: #604553; font-size: .9rem; font-weight: 600; cursor: pointer; transition: left .18s ease, top .18s ease; }
+.proposal-answer-no { position: fixed; z-index: 21; left: 12px; top: 12px; min-height: 38px; padding: 7px 12px; border: 1px solid #d7b7c3; border-radius: 999px; background: #fff; color: #604553; font-size: .9rem; font-weight: 600; cursor: pointer; touch-action: manipulation; transition: left .18s ease, top .18s ease; }
 .proposal-answer-video { display: block; width: min(100%, 280px); aspect-ratio: 4 / 5; max-height: min(38svh, 320px); margin: 0 auto 14px; border: 1px solid #e8cbd8; border-radius: 18px; background: #24121d; object-fit: cover; object-position: center bottom; box-shadow: 0 12px 32px #713b5626; }
 .proposal-answer-countdown { margin: 0; color: #8b6d7d; font-size: .9rem; }
 .proposal-happy-page { position: fixed; inset: 0; z-index: 22; display: flex; min-height: 100svh; flex-direction: column; align-items: center; justify-content: center; overflow-y: auto; padding: max(28px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% 0%, #fff8fc 0%, #ffe5ee 50%, #f5c7d8 100%); color: #56363b; text-align: center; animation: proposal-overlay-in .45s ease both; }
