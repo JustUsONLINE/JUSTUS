@@ -16,9 +16,9 @@ services:
         value: "5"
       - key: FRONTEND_ORIGINS
         value: http://localhost:5173,https://justusgh.online,https://www.justusgh.online,https://just-us-667d9.web.app
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
-      - key: OPENAI_MODEL
+      - key: GEMINI_MODEL
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_BASE64
         sync: false

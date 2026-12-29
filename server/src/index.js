@@ -6,7 +6,7 @@ import OpenAI from "openai";
 import { createApp } from "./app.js";
 import { createFirestoreUsageStore } from "./usageStore.js";
 
-const required = ["OPENAI_API_KEY", "OPENAI_MODEL", "FIREBASE_SERVICE_ACCOUNT_BASE64", "FRONTEND_ORIGINS"];
+const required = ["GEMINI_API_KEY", "GEMINI_MODEL", "FIREBASE_SERVICE_ACCOUNT_BASE64", "FRONTEND_ORIGINS"];
 const missing = required.filter((key) => !process.env[key]?.trim());
 if (missing.length) throw new Error(`Missing required server configuration: ${missing.join(", ")}`);
 
@@ -37,12 +37,15 @@ if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccoun
 }
 
 const adminApp = getApps()[0] || initializeApp({ credential: cert(serviceAccount) });
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const geminiClient = new OpenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+});
 const app = createApp({
   adminAuth: getAuth(adminApp),
   usageStore: createFirestoreUsageStore(getFirestore(adminApp), FieldValue),
-  openai,
-  model: process.env.OPENAI_MODEL,
+  aiClient: geminiClient,
+  model: process.env.GEMINI_MODEL,
   allowedOrigins,
   dailyLimit,
 });

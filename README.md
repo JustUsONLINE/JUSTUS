@@ -58,11 +58,11 @@ The `/admin` platform overview is informational only in the free Firebase-only s
 
 ## Pickup-line generator API
 
-The signed-in dashboard's **Pick up lines** page uses a separate Express API. OpenAI and Firebase Admin credentials are only used by that server; never put them in Vite variables or commit them.
+The signed-in dashboard's **Pick up lines** page uses a separate Express API. Gemini and Firebase Admin credentials are only used by that server; never put them in Vite variables or commit them.
 
-1. Create an OpenAI API key and select a model available to your API project that supports the Responses API and structured JSON output.
+1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey). Choose a model available to your key's free tier; free models have usage and rate limits, which can change. Review Google's [Gemini API pricing and free-tier terms](https://ai.google.dev/gemini-api/docs/pricing) before use. Google notes that free-tier content may be used to improve its products, so avoid entering personal or sensitive information in the optional context.
 2. Create a Firebase Admin service-account key for the same Firebase project. Keep its downloaded JSON private. Encode it locally as base64 (for example, PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("service-account.json"))`) and provide the output to the server as `FIREBASE_SERVICE_ACCOUNT_BASE64`. Do not save or commit the JSON file in this repository.
-3. Use Node.js 24.12 or later. In `server`, copy `.env.example` to `.env` and set `OPENAI_API_KEY`, `OPENAI_MODEL`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, and `FRONTEND_ORIGINS`. Set the origins to exact origins, comma-separated, without URL paths. `DAILY_GENERATION_LIMIT` defaults to 5; `PORT` defaults to 3000.
+3. Use Node.js 24.12 or later. In `server`, copy `.env.example` to `.env` and set `GEMINI_API_KEY`, `GEMINI_MODEL`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, and `FRONTEND_ORIGINS`. Set the origins to exact origins, comma-separated, without URL paths. `DAILY_GENERATION_LIMIT` defaults to 5; `PORT` defaults to 3000.
 4. Install and run the API locally:
 
    ```sh
@@ -73,11 +73,11 @@ The signed-in dashboard's **Pick up lines** page uses a separate Express API. Op
    ```
 
    `GET http://localhost:3000/health` should return `{"ok":true,"service":"pickup-line-generator"}`. To allow the local Vite app, include `http://localhost:5173` in `FRONTEND_ORIGINS`.
-5. To deploy on Render, push this repository to GitHub, open the Render Dashboard, select **New + → Blueprint**, and connect the repository. Render will read [`render.yaml`](./render.yaml) to create the API service. Enter the three requested private values in Render: `OPENAI_API_KEY`, `OPENAI_MODEL`, and `FIREBASE_SERVICE_ACCOUNT_BASE64`. Keep the generated API URL; the service uses the exact production origins listed in the Blueprint.
+5. To deploy on Render, push this repository to GitHub, open the Render Dashboard, select **New + → Blueprint**, and connect the repository. Render will read [`render.yaml`](./render.yaml) to create the API service. Enter the three requested values in Render: `GEMINI_API_KEY`, `GEMINI_MODEL`, and `FIREBASE_SERVICE_ACCOUNT_BASE64`. Keep the generated API URL; the service uses the exact origins listed in the Blueprint.
 6. Set `VITE_PICKUP_API_URL` in the frontend's `.env` to that API URL, without a trailing slash, then restart/redeploy the frontend. For local development, use `http://localhost:3000`.
 7. Deploy `firestore.rules` so browser clients cannot read or alter `aiUsage/{userId}` counters. The trusted Firebase Admin server updates them transactionally; failed generations are refunded. The daily counter resets at midnight UTC.
 
-The generator accepts only authenticated Firebase ID tokens and one of five supported styles. API credentials and the selected model must be configured in the server environment before generation is available.
+The generator accepts only authenticated Firebase ID tokens and one of five supported styles. Gemini API credentials and the selected model must be configured in the server environment before generation is available.
 
 ## Limitations before broad production launch
 

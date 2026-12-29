@@ -15,11 +15,11 @@ afterEach(async () => {
 async function createHarness({
   allowedOrigins = new Set([origin]),
   limit = 5,
-  openaiFailure = false,
+  modelFailure = false,
   refundFailure = false,
   authFailure = false,
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, openaiCalls: 0, model: null, schema: null };
+  const state = { used: 0, reserves: 0, refunds: 0, modelCalls: 0, model: null, schema: null };
   const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
   const app = createApp({
     adminAuth: {
@@ -47,18 +47,26 @@ async function createHarness({
         state.used -= 1;
       },
     },
-    openai: {
-      responses: {
-        async create(options) {
-          state.openaiCalls += 1;
-          state.model = options.model;
-          state.schema = options.text.format.schema;
-          if (openaiFailure) {
-            const error = new Error("upstream unavailable");
-            if (typeof openaiFailure === "number") error.status = openaiFailure;
-            throw error;
-          }
-          return { output_text: JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] }) };
+    aiClient: {
+      chat: {
+        completions: {
+          async create(options) {
+            state.modelCalls += 1;
+            state.model = options.model;
+            state.schema = options.response_format;
+            if (modelFailure) {
+              const error = new Error("upstream unavailable");
+              if (typeof modelFailure === "number") error.status = modelFailure;
+              throw error;
+            }
+            return {
+              choices: [{
+                message: {
+                  content: JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] }),
+                },
+              }],
+            };
+          },
         },
       },
     },
@@ -118,13 +126,8 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(result.lines.length, 5);
   assert.equal(result.usage.used, 1);
   assert.equal(state.model, "test-model");
-  assert.equal(state.openaiCalls, 1);
-  assert.deepEqual(state.schema, {
-    type: "object",
-    additionalProperties: false,
-    properties: { lines: { type: "array", items: { type: "string" } } },
-    required: ["lines"],
-  });
+  assert.equal(state.modelCalls, 1);
+  assert.deepEqual(state.schema, { type: "json_object" });
 });
 
 test("invalid styles and oversized context do not consume quota", async () => {
@@ -139,10 +142,10 @@ test("invalid styles and oversized context do not consume quota", async () => {
     assert.equal(response.status, 400);
   }
   assert.equal(state.reserves, 0);
-  assert.equal(state.openaiCalls, 0);
+  assert.equal(state.modelCalls, 0);
 });
 
-test("daily limit blocks generation before calling OpenAI", async () => {
+test("daily limit blocks generation before calling Gemini", async () => {
   const { request, state } = await createHarness({ limit: 1 });
   const send = () => request("/api/generate", {
     method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth" }),
@@ -151,11 +154,11 @@ test("daily limit blocks generation before calling OpenAI", async () => {
   const blocked = await send();
   assert.equal(blocked.status, 429);
   assert.equal((await blocked.json()).code, "DAILY_LIMIT_REACHED");
-  assert.equal(state.openaiCalls, 1);
+  assert.equal(state.modelCalls, 1);
 });
 
 test("failed upstream generation refunds its reservation", async () => {
-  const { request, state } = await createHarness({ openaiFailure: true });
+  const { request, state } = await createHarness({ modelFailure: true });
   const response = await request("/api/generate", {
     method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
   });
@@ -165,21 +168,21 @@ test("failed upstream generation refunds its reservation", async () => {
   assert.equal(state.used, 0);
 });
 
-test("OpenAI request errors are explained without consuming quota", async () => {
-  const { request, state } = await createHarness({ openaiFailure: 400 });
+test("Gemini request errors are explained without consuming quota", async () => {
+  const { request, state } = await createHarness({ modelFailure: 400 });
   const response = await request("/api/generate", {
     method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
   });
   assert.equal(response.status, 502);
   const result = await response.json();
-  assert.equal(result.code, "OPENAI_REQUEST_ERROR");
-  assert.match(result.error, /OPENAI_MODEL/);
+  assert.equal(result.code, "GEMINI_REQUEST_ERROR");
+  assert.match(result.error, /GEMINI_MODEL/);
   assert.equal(state.refunds, 1);
   assert.equal(state.used, 0);
 });
 
 test("failed generation reports when the quota refund also fails", async () => {
-  const { request, state } = await createHarness({ openaiFailure: true, refundFailure: true });
+  const { request, state } = await createHarness({ modelFailure: true, refundFailure: true });
   const response = await request("/api/generate", {
     method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
   });
