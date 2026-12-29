@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { Music2 } from "lucide-react";
 import { recordExperienceResponse, recordProposalReport, recordYes } from "./services";
 import { LiveChatPanel } from "./LiveChat";
+import { getProposalPartnerRole } from "./types";
 import type { ExperienceType, FloralDecoration, Proposal, ShareTemplateId } from "./types";
 import loveVideo from "../Images/LOVE.mp4";
 import ProposalLetterExperience from "./ProposalLetterExperience";
@@ -231,6 +233,10 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
   const templateId: ShareTemplateId = proposal.templateId || "pressed-petals";
   const experienceType = proposal.experienceType || "romance";
   const breakup = experienceType === "closure";
+  const partnerRole = getProposalPartnerRole(proposal);
+  const yesButtonLabel = proposal.yesButtonText === "Yes! 💖"
+    ? `Yes, I will be your ${partnerRole}`
+    : proposal.yesButtonText;
   const design = proposal.design;
   const palette = palettes[design?.palette || "Rose Garden"] || palettes["Rose Garden"];
   const colors = {
@@ -242,6 +248,8 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
   } as CSSProperties;
   const [entered, setEntered] = useState(false);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
+  const [romanceEntryOpened, setRomanceEntryOpened] = useState(false);
+  const [romanceEntryLeaving, setRomanceEntryLeaving] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [streamMusicStarted, setStreamMusicStarted] = useState(false);
   const [musicError, setMusicError] = useState("");
@@ -462,7 +470,7 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
     <ResponsePanel proposal={proposal} preview={preview} breakup={breakup} />
   </section>;
 
-  if (experienceType === "romance") return <main className="share-template share-proposal-letter" style={colors}>
+  if (experienceType === "romance") return <main className={`share-template share-proposal-letter${preview ? " is-preview" : ""}`} style={colors}>
     {proposal.backgroundMusic && <audio ref={audioRef} src={proposal.backgroundMusic} loop preload="none" onPlay={() => setMusicOn(true)} onPause={() => setMusicOn(false)} />}
     <div className="proposal-letter-toolbar">
       {proposal.backgroundMusic && <button type="button" className="share-music-button" onClick={() => void playMusic()}>{musicOn ? "Pause music" : "Play music"}</button>}
@@ -473,26 +481,43 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
       started={streamMusicStarted}
       onClose={() => setStreamMusicStarted(false)}
     />}
-    <ProposalLetterExperience proposal={proposal} preview={preview} onFlowersChange={onFlowerDecorationsChange}>
-      <section className="proposal-question-card">
-        <h1>The big question</h1>
-        <p>{title}</p>
-        {declined && <p className="proposal-declined-note" role="status">Thank you for being honest. Your answer is respected.</p>}
-        <button type="button" className="proposal-open-question" onClick={() => {
-          setAnswerAccepted(false);
-          setQuestionClosing(false);
-          setAnswerError("");
-          setQuestionOpen(true);
-        }}>Tap to Answer</button>
-      </section>
-    </ProposalLetterExperience>
+    <div className={`proposal-letter-reveal${!romanceEntryOpened && !romanceEntryLeaving ? " is-hidden" : romanceEntryLeaving ? " is-entering" : ""}`}>
+      <ProposalLetterExperience proposal={proposal} preview={preview} onFlowersChange={onFlowerDecorationsChange}>
+        <section className="proposal-question-card">
+          <h1>The big question</h1>
+          <p>{title}</p>
+          {declined && <p className="proposal-declined-note" role="status">Thank you for being honest. Your answer is respected.</p>}
+          <button type="button" className="proposal-open-question" onClick={() => {
+            setAnswerAccepted(false);
+            setQuestionClosing(false);
+            setAnswerError("");
+            setQuestionOpen(true);
+          }}>Tap to Answer</button>
+        </section>
+      </ProposalLetterExperience>
+    </div>
+    {!romanceEntryOpened && <section
+      className={`proposal-unwrapping-screen${romanceEntryLeaving ? " is-opening" : ""}`}
+      onAnimationEnd={(event) => {
+        if (event.currentTarget === event.target && romanceEntryLeaving) {
+          setRomanceEntryOpened(true);
+          setRomanceEntryLeaving(false);
+        }
+      }}
+    >
+      <div className="proposal-unwrapping-stars" aria-hidden="true">✦　✧　✦</div>
+      <p className="proposal-question-eyebrow">A MOMENT MADE FOR YOU</p>
+      <h1><span>{proposal.recipientName || "You"},</span><span>this one’s just for you</span></h1>
+      <p>{proposal.senderName || "Someone special"} wanted to get this just right. Open it to uncover the surprise.</p>
+      <button type="button" onClick={() => setRomanceEntryLeaving(true)}>Unwrap it <span aria-hidden="true">💝</span></button>
+    </section>}
     {questionOpen && createPortal(<div className={`proposal-question-overlay${questionClosing ? " is-closing" : ""}`} role="dialog" aria-modal="true" aria-labelledby="proposal-dialog-title">
       <section className="proposal-question-dialog">
         {!answerAccepted ? <>
           <p className="proposal-question-eyebrow">THE BIG QUESTION</p>
           <h2 id="proposal-dialog-title">{title}</h2>
           <div className="proposal-answer-arena">
-            <button ref={yesButtonRef} type="button" className="proposal-answer-yes" onClick={() => void acceptProposal()} disabled={answerBusy}>{answerBusy ? "One moment…" : "Yes, I will be your girlfriend"}</button>
+            <button ref={yesButtonRef} type="button" className="proposal-answer-yes" onClick={() => void acceptProposal()} disabled={answerBusy}>{answerBusy ? "One moment…" : yesButtonLabel}</button>
           </div>
           {answerError && <p className="share-response-error" role="alert">{answerError}</p>}
         </> : <>
@@ -546,6 +571,55 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
     {chatOpen && (preview
       ? createPortal(<ProposalChatPreview recipientName={proposal.recipientName} senderName={proposal.senderName} onClose={() => setChatOpen(false)} />, document.body)
       : <LiveChatPanel proposal={proposal} role="recipient" onClose={() => setChatOpen(false)} />)}
+    {!preview && <a className="share-home-link" href="/">Just us</a>}
+  </main>;
+
+  if (experienceType === "apology") return <main className="share-template share-apology-celestial" style={colors}>
+    {proposal.backgroundMusic && <audio ref={audioRef} src={proposal.backgroundMusic} loop preload="none" />}
+    <div className="apology-celestial-sky" aria-hidden="true">
+      <span className="apology-celestial-moon" />
+      <span className="apology-celestial-star apology-celestial-star-one">✦</span>
+      <span className="apology-celestial-star apology-celestial-star-two">✧</span>
+      <span className="apology-celestial-star apology-celestial-star-three">✧</span>
+      <span className="apology-celestial-star apology-celestial-star-four">✦</span>
+    </div>
+    <div className="apology-celestial-topline">
+      <span>A PRIVATE NOTE</span>
+      {proposal.backgroundMusic && <button type="button" className="share-music-button" onClick={() => void playMusic()}>{musicOn ? "Pause music" : "Play music"}</button>}
+      {musicError && <p role="alert" className="share-response-error">{musicError}</p>}
+    </div>
+    {proposal.backgroundMusicUrl && <MusicEmbed
+      value={proposal.backgroundMusicUrl}
+      started={streamMusicStarted}
+      onClose={() => setStreamMusicStarted(false)}
+    />}
+    {!entered ? <section className="apology-celestial-gate">
+      <span className="apology-celestial-orbit" aria-hidden="true"><span>✦</span></span>
+      <p className="share-eyebrow">A QUIET MOMENT UNDER THE STARS</p>
+      <h1>A note from the heart</h1>
+      <p className="apology-celestial-recipient">For {proposal.recipientName || "you"}</p>
+      <p className="apology-celestial-gate-copy">Whenever you’re ready, there are a few words waiting for you.</p>
+      <button type="button" className="apology-celestial-open" onClick={() => setEntered(true)}>Read the note <span aria-hidden="true">→</span></button>
+      <p className="apology-celestial-sender">Sent with care by {proposal.senderName || "someone who cares"}</p>
+    </section> : <div className="apology-celestial-content">
+      <article className="apology-celestial-letter">
+        <p className="share-eyebrow">WORDS UNDER THE SAME SKY</p>
+        <h1>{title}</h1>
+        {description && <p className="apology-celestial-description">{description}</p>}
+        {message && <p className="apology-celestial-message">{message}</p>}
+        {photos.length > 0 && <Photos proposal={proposal} />}
+        {proposal.voiceRecordingUrl && <div className="recipient-voice"><span><Music2 size={17} /></span><div><strong>A voice note, if you’d like to hear it</strong><audio controls preload="metadata" src={proposal.voiceRecordingUrl}>Audio playback is not supported in this browser.</audio></div></div>}
+        {proposal.videoUrl && <video className="recipient-video" controls playsInline preload="metadata" src={proposal.videoUrl}>Video playback is not supported in this browser.</video>}
+        <div className="apology-celestial-divider" aria-hidden="true"><span />✦<span /></div>
+        <p className="apology-celestial-closing">{proposal.congratulatoryMessage}</p>
+        <p className="apology-celestial-signature">{proposal.signature}<br /><strong>{proposal.senderName}</strong></p>
+        <section className="apology-celestial-response">
+          <p className="share-eyebrow">YOUR FEELINGS COME FIRST</p>
+          <p>Take all the time you need. You don’t owe an immediate answer.</p>
+          <ResponsePanel proposal={proposal} preview={preview} breakup={false} />
+        </section>
+      </article>
+    </div>}
     {!preview && <a className="share-home-link" href="/">Just us</a>}
   </main>;
 

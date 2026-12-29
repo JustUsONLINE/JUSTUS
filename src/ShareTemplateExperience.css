@@ -215,6 +215,24 @@
 .proposal-letter-toolbar .share-music-button { min-height: 34px; margin: 0; padding: 4px 10px; background: #fffdf0cc; font-size: .78rem; }
 .proposal-letter-toolbar .share-response-error { margin: 0; padding: 4px 8px; background: #fffdf0e8; }
 .proposal-letter-toolbar.has-stream-player { top: 12px; right: 14px; }
+.proposal-letter-reveal { position: relative; z-index: 1; width: 100%; min-height: 100svh; background: #fff; }
+.proposal-letter-reveal.is-hidden, .proposal-letter-reveal.is-entering { position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; }
+.proposal-letter-reveal.is-hidden { visibility: hidden; transform: translateY(-105%); pointer-events: none; }
+.proposal-letter-reveal.is-entering { visibility: visible; animation: proposal-letter-slide-in 1.12s cubic-bezier(.2,.72,.24,1) both; }
+.share-template.share-proposal-letter.is-preview { min-height: 530px; height: 530px; overflow: hidden; }
+.share-template.share-proposal-letter.is-preview .proposal-letter-reveal.is-hidden, .share-template.share-proposal-letter.is-preview .proposal-letter-reveal.is-entering, .share-template.share-proposal-letter.is-preview .proposal-unwrapping-screen { position: absolute; }
+.proposal-unwrapping-screen { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow-y: auto; padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% 25%, #fff8f1 0%, #f9e6e3 48%, #e8ced4 100%); color: #56363b; text-align: center; }
+.proposal-unwrapping-stars { margin-bottom: clamp(24px, 6vh, 48px); color: #a76d7f; font-size: clamp(1.7rem, 7vw, 2.8rem); letter-spacing: .2em; }
+.proposal-unwrapping-screen .proposal-question-eyebrow { color: #a35b73; }
+.proposal-unwrapping-screen h1 { display: grid; justify-items: center; gap: .04em; width: min(100%, 760px); margin: 16px 0 12px; color: #713b56 !important; font-family: "Great Vibes", "Cormorant Garamond", cursive !important; font-size: clamp(2.45rem, 8.5vw, 4.5rem); font-weight: 400 !important; line-height: 1.1; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.proposal-unwrapping-screen h1 span { display: block; max-width: 100%; }
+.proposal-unwrapping-screen > p:not(.proposal-question-eyebrow) { width: min(100%, 450px); margin: 0; color: #795965; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1.15rem, 4vw, 1.45rem); line-height: 1.55; }
+.proposal-unwrapping-screen > button { display: inline-flex; min-height: 52px; align-items: center; justify-content: center; gap: 10px; margin-top: clamp(26px, 5vh, 40px); padding: 0 24px; border: 1px solid #9c4c6d; border-radius: 999px; background: linear-gradient(135deg, #a94f76, #d27da0); box-shadow: 0 8px 24px #97436338; color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+.proposal-unwrapping-screen > button:hover { transform: translateY(-2px); box-shadow: 0 12px 30px #97436345; }
+.proposal-unwrapping-screen > button span { font-size: 1.15rem; }
+.proposal-unwrapping-screen.is-opening { animation: proposal-unwrapping-slide-out 1.12s cubic-bezier(.2,.72,.24,1) both; }
+@keyframes proposal-letter-slide-in { from { transform: translateY(-105%); } to { transform: translateY(0); } }
+@keyframes proposal-unwrapping-slide-out { from { transform: translateY(0); opacity: 1; } to { transform: translateY(105%); opacity: .8; visibility: hidden; } }
 .share-background-music { position: fixed; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 19; width: min(390px, calc(100vw - 24px)); overflow: hidden; border: 1px solid #e8cbd8; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px #36162435; color: #56363b; }
 .share-background-music-heading { display: flex; min-height: 38px; align-items: center; justify-content: space-between; padding: 4px 10px 4px 14px; color: #865267; font-size: .68rem; font-weight: 800; letter-spacing: .12em; }
 .share-background-music-heading button { display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: #f8edf1; color: #704755; font-size: 1.25rem; line-height: 1; cursor: pointer; }
@@ -297,11 +315,19 @@
 .studio-preview-frame .proposal-letter-layout { min-height: 0; height: auto; }
 .preview-frame .share-template.share-proposal-letter { min-height: 0; height: auto; }
 .preview-frame .proposal-letter-layout { min-height: 0; height: auto; }
+.studio-preview-frame .share-template.share-proposal-letter.is-preview, .preview-frame .share-template.share-proposal-letter.is-preview { min-height: 530px; height: 530px; padding-bottom: 0; }
 @keyframes proposal-overlay-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes proposal-overlay-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes proposal-dialog-in { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes proposal-dialog-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(12px) scale(.97); } }
 @media (max-width: 520px) {
+  .proposal-unwrapping-screen { justify-content: center; gap: 0; padding: max(26px, env(safe-area-inset-top)) 24px max(26px, env(safe-area-inset-bottom)); }
+  .proposal-unwrapping-stars { margin-bottom: clamp(20px, 5vh, 34px); }
+  .proposal-unwrapping-screen .proposal-question-eyebrow { max-width: 100%; font-size: .64rem; letter-spacing: .14em; line-height: 1.6; }
+  .proposal-unwrapping-screen h1 { gap: .12em; width: 100%; margin: 18px 0 15px; font-size: clamp(2.05rem, 9.2vw, 2.9rem); line-height: 1.13; }
+  .proposal-unwrapping-screen h1 span + span { max-width: 13ch; }
+  .proposal-unwrapping-screen > p:not(.proposal-question-eyebrow) { width: min(100%, 340px); font-size: clamp(1.08rem, 4.8vw, 1.27rem); line-height: 1.55; text-wrap: pretty; }
+  .proposal-unwrapping-screen > button { margin-top: clamp(24px, 5vh, 34px); }
   .proposal-letter-copy { inset: 15% 17% 13% 18%; }
   .proposal-memory-frames { width: min(94%, 1160px); gap: 8px; }
   .proposal-flower-sticker { width: 18%; }
@@ -318,4 +344,84 @@
   .proposal-question-dialog { border-radius: 20px; }
   .proposal-answer-arena { min-height: clamp(100px, 20vh, 145px); }
   .proposal-chat-preview { right: 0; bottom: 0; width: 100vw; max-height: 75svh; border-radius: 18px 18px 0 0; }
+}
+.share-template.share-apology-celestial { position: relative; display: flex; width: 100%; min-height: 100svh; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 0; background: radial-gradient(ellipse at 50% 38%, #20264d 0%, #111831 48%, #090f23 100%); color: #f7f1e7; isolation: isolate; }
+.share-apology-celestial .apology-celestial-sky { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; background-image: radial-gradient(1px 1px at 12% 18%, #fff8dfd9 99%, transparent), radial-gradient(1px 1px at 29% 42%, #d9d3ffd9 99%, transparent), radial-gradient(1.5px 1.5px at 76% 21%, #fff4d9e8 99%, transparent), radial-gradient(1px 1px at 87% 65%, #e0d9ffe0 99%, transparent), radial-gradient(1px 1px at 59% 78%, #fff8dfcc 99%, transparent), radial-gradient(1px 1px at 39% 83%, #e0d9ffc9 99%, transparent), radial-gradient(1px 1px at 7% 72%, #fff8dfb8 99%, transparent); background-size: 340px 310px, 410px 360px, 390px 340px, 460px 390px, 350px 320px, 440px 370px, 380px 330px; }
+.share-apology-celestial .apology-celestial-sky::before, .share-apology-celestial .apology-celestial-sky::after { position: absolute; content: ""; pointer-events: none; }
+.share-apology-celestial .apology-celestial-sky::before { top: -240px; right: -200px; width: min(74vw, 680px); aspect-ratio: 1; border: 1px solid #d5c6ff20; border-radius: 50%; box-shadow: 0 0 0 42px #d5c6ff0b, 0 0 0 95px #d5c6ff08, 0 0 105px #8e8be329; }
+.share-apology-celestial .apology-celestial-sky::after { bottom: -34%; left: -14%; width: 82vw; height: 64vw; border: 1px solid #cdb9ff16; border-radius: 50%; transform: rotate(-20deg); }
+.apology-celestial-moon { position: absolute; top: 13%; right: clamp(24px, 12vw, 180px); width: clamp(56px, 9vw, 100px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 32%, #fffbed 0%, #f6e8c7 47%, #cdbfdb 100%); box-shadow: 0 0 34px #fff3d947, 0 0 110px #c5b7ff26; opacity: .85; }
+.apology-celestial-star { position: absolute; color: #fff1c8; text-shadow: 0 0 16px #f4dfa5a6; }
+.apology-celestial-star-one { top: 24%; left: 13%; font-size: 20px; }
+.apology-celestial-star-two { top: 43%; right: 12%; font-size: 26px; }
+.apology-celestial-star-three { bottom: 20%; left: 18%; font-size: 24px; }
+.apology-celestial-star-four { right: 24%; bottom: 12%; font-size: 17px; }
+.apology-celestial-topline { position: relative; z-index: 2; display: flex; min-height: 54px; align-items: center; gap: 12px; padding: max(12px, env(safe-area-inset-top)) 18px 0; color: #ddd4f3; font-size: .68rem; font-weight: 700; letter-spacing: .16em; }
+.apology-celestial-topline .share-music-button { min-height: 34px; margin: 0; padding: 5px 12px; border-color: #e8defc55; background: #10172dbb; color: #f7f1e7; font-size: .76rem; letter-spacing: 0; }
+.apology-celestial-topline .share-response-error { margin: 0; color: #ffe4e4; }
+.apology-celestial-gate { position: relative; display: flex; width: min(700px, 100%); min-height: calc(100svh - 54px); flex-direction: column; align-items: center; justify-content: center; align-self: center; padding: 60px 24px max(56px, env(safe-area-inset-bottom)); text-align: center; }
+.apology-celestial-orbit { display: grid; width: clamp(104px, 20vw, 146px); aspect-ratio: 1; place-items: center; margin-bottom: clamp(28px, 6vh, 52px); border: 1px solid #d8c9fa58; border-radius: 50%; box-shadow: 0 0 0 13px #d8c9fa0a, inset 0 0 34px #c8b6ff16, 0 0 60px #c8b6ff24; color: #f7dfb4; font-size: 36px; animation: apology-orbit-glow 4s ease-in-out infinite; }
+.apology-celestial-orbit::before, .apology-celestial-orbit::after { position: absolute; width: clamp(78px, 15vw, 110px); aspect-ratio: 1; border: 1px solid #d8c9fa36; border-radius: 50%; content: ""; transform: rotate(58deg) scaleY(.42); }
+.apology-celestial-orbit::after { transform: rotate(-58deg) scaleY(.42); }
+.apology-celestial-orbit span { z-index: 1; }
+.apology-celestial-gate .share-eyebrow, .apology-celestial-letter > .share-eyebrow, .apology-celestial-response .share-eyebrow { color: #d7c6f4; font-size: .68rem; letter-spacing: .2em; }
+.apology-celestial-gate h1, .share-template.share-apology-celestial .apology-celestial-letter h1 { width: min(100%, 760px); margin: 16px 0 10px; color: #fff5e3 !important; font-family: "DM Serif Display", Georgia, serif !important; font-size: clamp(2.7rem, 9vw, 5.2rem); font-weight: 400 !important; letter-spacing: -.035em; line-height: 1.02; text-wrap: balance; }
+.apology-celestial-recipient { margin: 12px 0 0; color: #f2d89e; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1.3rem, 4vw, 1.8rem); font-style: italic; }
+.apology-celestial-gate-copy { width: min(100%, 420px); margin: 16px 0 24px; color: #d7d9e8; font-size: clamp(.95rem, 2.5vw, 1.05rem); line-height: 1.7; }
+.apology-celestial-open { display: inline-flex; min-height: 50px; align-items: center; justify-content: center; gap: 13px; padding: 0 23px; border: 1px solid #e8d7aa; border-radius: 999px; background: linear-gradient(135deg, #f3e5c4, #d5c5ee); box-shadow: 0 8px 34px #c5aeea35; color: #24233b; font-size: .9rem; font-weight: 700; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+.apology-celestial-open:hover { transform: translateY(-2px); box-shadow: 0 12px 42px #c5aeea55; }
+.apology-celestial-open span { font-size: 1.2rem; }
+.apology-celestial-sender { margin: 28px 0 0; color: #aeb8d4; font-size: .78rem; letter-spacing: .04em; }
+.apology-celestial-content { position: relative; z-index: 1; width: min(860px, 100%); margin: 0 auto; padding: 28px 20px max(64px, env(safe-area-inset-bottom)); }
+.apology-celestial-letter { position: relative; width: 100%; padding: clamp(28px, 7vw, 70px); border: 1px solid #ded0ff40; border-radius: 32px 32px 18px 18px; background: linear-gradient(155deg, #181f3beF, #10172deb 64%, #151932f5); box-shadow: 0 28px 90px #04081680, inset 0 1px #ffffff18; text-align: center; }
+.apology-celestial-letter::before { position: absolute; inset: 12px; border: 1px solid #e9d8b718; border-radius: 24px 24px 12px 12px; content: ""; pointer-events: none; }
+.share-template.share-apology-celestial .apology-celestial-letter h1 { margin: 14px auto 20px; font-size: clamp(2.2rem, 7vw, 4.1rem); }
+.apology-celestial-description { max-width: 640px; margin: 0 auto 18px; color: #e4d8c5; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1.1rem, 3vw, 1.45rem); font-style: italic; line-height: 1.5; }
+.apology-celestial-message { max-width: 640px; margin: 0 auto; color: #e2e4ef; font-family: var(--share-body-font, Inter, Arial, sans-serif); font-size: clamp(.98rem, 2.3vw, 1.08rem); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
+.share-template.share-apology-celestial .share-photo-row { width: min(100%, 640px); margin: 24px auto 0; }
+.share-template.share-apology-celestial .share-photo-row figure { border: 1px solid #e4d6ff4a; }
+.share-template.share-apology-celestial .recipient-voice { border-color: #d6c6ee42; background: #10172dbb; color: #f5ebd8; }
+.share-template.share-apology-celestial .recipient-voice > span { background: #252a49; }
+.share-template.share-apology-celestial .recipient-voice strong { font-size: .8rem; }
+.share-template.share-apology-celestial .recipient-video { border: 1px solid #d6c6ee42; box-shadow: 0 12px 32px #0004; }
+.apology-celestial-divider { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 30px 0 17px; color: #e9ce93; }
+.apology-celestial-divider span { width: min(18%, 72px); height: 1px; background: linear-gradient(90deg, transparent, #ddc89c80); }
+.apology-celestial-divider span:last-child { transform: rotate(180deg); }
+.apology-celestial-closing { max-width: 600px; margin: 0 auto; color: #d4c7e9; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1.1rem, 3vw, 1.45rem); font-style: italic; line-height: 1.55; }
+.apology-celestial-signature { margin: 25px 0 0; color: #c6cce0; font-family: "Cormorant Garamond", Georgia, serif; font-size: 1rem; font-style: italic; line-height: 1.5; }
+.apology-celestial-signature strong { color: #f2d89e; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: 2.5rem; font-style: normal; font-weight: 400; }
+.apology-celestial-response { position: relative; margin: clamp(32px, 6vw, 52px) 0 0; padding: clamp(22px, 4vw, 34px) 0 0; border-top: 1px solid #ded0ff30; }
+.apology-celestial-response > p:not(.share-eyebrow) { margin: 9px 0 18px; color: #c4c9dd; font-size: .9rem; line-height: 1.6; }
+.share-template.share-apology-celestial .share-response-actions { justify-content: center; }
+.share-template.share-apology-celestial .share-response-button { min-height: 44px; border-color: #cfc0e552; background: #252b49; color: #f6f0e5; }
+.share-template.share-apology-celestial .share-response-primary { border-color: #e5d4a9; background: #e5d4a9; color: #24233b; }
+.share-template.share-apology-celestial .share-response-confirm, .share-template.share-apology-celestial .share-response-thanks { color: #f6f0e5; }
+.share-template.share-apology-celestial .share-report-button { color: #c4c9dd; }
+.share-template.share-apology-celestial .share-home-link { background: #10172dcc; color: #f5eddb; }
+@keyframes apology-orbit-glow { 50% { transform: translateY(-5px); box-shadow: 0 0 0 18px #d8c9fa08, inset 0 0 42px #c8b6ff26, 0 0 78px #c8b6ff35; } }
+@media (max-width: 520px) {
+  .apology-celestial-topline { min-height: 46px; }
+  .apology-celestial-moon { top: 11%; right: 10%; }
+  .apology-celestial-gate { min-height: calc(100svh - 46px); gap: 0; padding: 34px 24px max(42px, env(safe-area-inset-bottom)); }
+  .apology-celestial-orbit { flex: 0 0 auto; margin-bottom: clamp(24px, 5vh, 34px); }
+  .apology-celestial-gate .share-eyebrow, .apology-celestial-letter > .share-eyebrow, .apology-celestial-response .share-eyebrow { max-width: 100%; font-size: .62rem; letter-spacing: .14em; line-height: 1.6; }
+  .apology-celestial-gate h1, .share-template.share-apology-celestial .apology-celestial-letter h1 { width: 100%; margin: 14px auto 10px; font-size: clamp(2.2rem, 10vw, 3rem); line-height: 1.12; overflow-wrap: anywhere; text-wrap: balance; }
+  .apology-celestial-recipient { max-width: 100%; margin-top: 8px; font-size: clamp(1.2rem, 5vw, 1.5rem); overflow-wrap: anywhere; }
+  .apology-celestial-gate-copy { width: min(100%, 330px); margin: 14px 0 20px; font-size: .94rem; line-height: 1.65; text-wrap: pretty; }
+  .apology-celestial-sender { max-width: 100%; margin-top: 22px; line-height: 1.55; text-wrap: pretty; }
+  .apology-celestial-content { width: 100%; padding: 14px 14px max(52px, env(safe-area-inset-bottom)); }
+  .apology-celestial-letter { padding: 34px 24px; border-radius: 24px 24px 14px 14px; }
+  .apology-celestial-letter::before { inset: 8px; border-radius: 17px 17px 9px 9px; }
+  .apology-celestial-description { width: 100%; margin-bottom: 16px; font-size: 1.12rem; line-height: 1.55; text-wrap: pretty; }
+  .apology-celestial-message { width: 100%; font-size: .96rem; line-height: 1.78; text-align: left; text-wrap: pretty; }
+  .apology-celestial-closing { width: 100%; font-size: 1.12rem; line-height: 1.6; text-wrap: pretty; }
+  .apology-celestial-signature { margin-top: 22px; line-height: 1.6; }
+  .apology-celestial-response { margin-top: 28px; padding-top: 24px; }
+  .apology-celestial-response > p:not(.share-eyebrow) { max-width: 300px; margin-right: auto; margin-left: auto; line-height: 1.65; text-wrap: pretty; }
+  .share-template.share-apology-celestial .share-response-actions { align-items: stretch; }
+  .share-template.share-apology-celestial .share-response-button { max-width: 100%; line-height: 1.35; white-space: normal; }
+  .share-template.share-apology-celestial .share-photo-row { grid-auto-columns: minmax(210px, 76vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apology-celestial-orbit { animation: none; }
 }

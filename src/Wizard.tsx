@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ImagePlus, Link2, LoaderCircle, Music2, Smartphone, Monitor, Upload, Video } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { ExperienceType, Proposal, ShareTemplateId } from "./types";
-import { emptyProposal } from "./types";
+import { emptyProposal, getProposalPartnerRole } from "./types";
 import { proposalFlowerOptions } from "./proposalFlowers";
 import { fetchProposals, saveProposal, uploadProposalImage, uploadProposalMusic, uploadProposalVoice, uploadProposalVideo, publishProposal } from "./services";
 import { auth } from "./firebase";
@@ -55,6 +55,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const { id } = useParams();
   const navigate = useNavigate();
   const [proposal, setProposal] = useState<Proposal>(() => emptyProposal(userId, experienceType));
+  const [partnerSelectionComplete, setPartnerSelectionComplete] = useState(Boolean(id) || experienceType !== "romance");
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
@@ -84,6 +85,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   useEffect(() => {
     if (!id) {
       setProposal({ ...emptyProposal(userId, experienceType), senderName: userName || (experienceType === "page" ? "Someone" : "") });
+      setPartnerSelectionComplete(experienceType !== "romance");
       setMusicLinkInput("");
       setMusicLinkError("");
       return;
@@ -106,6 +108,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
           ...(hasGeneratedRomanceTitle ? { title: defaults.title } : {}),
         } : found);
         setMusicLinkInput(found.backgroundMusicUrl || "");
+        setPartnerSelectionComplete(true);
       }
       if (active && !found) setError("We couldn’t find that experience in your account.");
     }).catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load this proposal."); })
@@ -285,9 +288,39 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   };
 
   if (loading) return <div className="center-loading"><LoaderCircle className="spin" /> Preparing your experience…</div>;
+  if (isRomance && !partnerSelectionComplete) return <div className="wizard-page proposal-role-page">
+    <div className="wizard-top"><button className="text-back" onClick={() => navigate(returnTo)}><ArrowLeft size={17} /> Back to experiences</button></div>
+    <main className="proposal-role-screen">
+      <div className="proposal-role-sparkles" aria-hidden="true">✦　✧　✦</div>
+      <p className="proposal-role-eyebrow">LET’S MAKE IT PERSONAL</p>
+      <h1>What are they to you?</h1>
+      <p className="proposal-role-intro">Choose whichever feels right</p>
+      <div className="proposal-role-options" role="group" aria-label="Choose who you are asking">
+        <button type="button" className="proposal-role-option girlfriend" onClick={() => {
+          commitProposal({
+            ...proposal,
+            relationshipType: "Incoming Girlfriend",
+            proposalQuestion: "Will you be my girlfriend?",
+            yesButtonText: "Yes, I will be your girlfriend 💖",
+            updatedAt: Date.now(),
+          });
+          setPartnerSelectionComplete(true);
+        }}><span aria-hidden="true">💖</span><strong>Incoming Girlfriend</strong></button>
+        <button type="button" className="proposal-role-option boyfriend" onClick={() => {
+          commitProposal({
+            ...proposal,
+            relationshipType: "Incoming Boyfriend",
+            proposalQuestion: "Will you be my boyfriend?",
+            yesButtonText: "Yes, I will be your boyfriend 💝",
+            updatedAt: Date.now(),
+          });
+          setPartnerSelectionComplete(true);
+        }}><span aria-hidden="true">💝</span><strong>Incoming Boyfriend</strong></button>
+      </div>
+    </main>
+  </div>;
   const next = () => {
     if (step === 0 && (!proposal.recipientName.trim() || !proposal.senderName.trim() || !proposal.title.trim())) { setError(isPage ? "Add your name and a title for this page." : "Add a title and both names to continue."); return; }
-    if (step === 0 && isRomance && proposal.relationshipType === "Something else…" && !proposal.proposalQuestion.trim()) { setError("Write the question you want to ask."); return; }
     if (step === 1 && isPage && (!proposal.pageHeading?.trim() || !proposal.pageBody?.trim())) { setError("Add a heading and some page text to continue."); return; }
     if (step === 1 && !isPage && !proposal.proposalQuestion.trim()) { setError("Add the question you want to ask."); return; }
     setError(""); setStep((current) => Math.min(current + 1, previewStep));
@@ -305,20 +338,11 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
         {error && <div className="inline-error" role="alert">{error}</div>}
         <section className="wizard-panel">
           {step === 0 && <>
-            <div className="section-lead"><h2>{isPage ? "Name this page." : isRomance ? "Who’s the question for?" : isBirthday ? "Who are we celebrating?" : "Who is this for?"}</h2>{!isRomance && !isPage && <p>{isBirthday ? "Make their birthday feel personal." : "A personal message, sent with care."}</p>}</div>
+            <div className="section-lead"><h2>{isPage ? "Name this page." : isRomance ? "Start with the names." : isBirthday ? "Who are we celebrating?" : "Who is this for?"}</h2>{isRomance ? <p>A few details to make this just for them.</p> : !isPage && <p>{isBirthday ? "Make their birthday feel personal." : "A personal message, sent with care."}</p>}</div>
             <div className="form-grid">
               {!isPage && <label>Recipient’s name<input name="recipientName" value={proposal.recipientName} onChange={setField} placeholder="e.g. Ama" maxLength={70} autoFocus /></label>}
               <label className={isPage ? "full-field" : ""}>Your name<input name="senderName" value={proposal.senderName} onChange={setField} placeholder="e.g. David" maxLength={70} /></label>
               <label className="full-field">{isPage ? "Page title" : isRomance ? "Give this moment a name" : isBirthday ? "Give this birthday moment a name" : "Give this message a name"}<input name="title" value={proposal.title} onChange={setField} placeholder={isPage ? "e.g. A note for Maya" : isRomance ? "A Special Moment I've been waiting for" : isBirthday ? "e.g. A day to celebrate you" : isApology ? "e.g. From my heart" : "e.g. A conversation we need"} maxLength={80} required /></label>
-              {isRomance && <label className="full-field">What are you asking?<select name="relationshipType" value={proposal.relationshipType} onChange={(event) => {
-                const value = event.target.value;
-                if (value === "Something else…") {
-                  commitProposal({ ...proposal, relationshipType: value, updatedAt: Date.now() });
-                  return;
-                }
-                commitProposal({ ...proposal, relationshipType: value, proposalQuestion: value, updatedAt: Date.now() });
-              }}><option>Will you be my girlfriend?</option><option>Will you be my boyfriend?</option><option>Will you marry me?</option><option>Will you go on a date with me?</option><option>Will you be my Valentine?</option><option>Something else…</option></select></label>}
-              {isRomance && proposal.relationshipType === "Something else…" && <label className="full-field">Write your question<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} placeholder="What would you like to ask?" required /></label>}
             </div>
           </>}
           {step === 1 && <>
@@ -329,7 +353,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
                 <label className="full-field">Page text<textarea name="pageBody" value={proposal.pageBody || ""} onChange={setField} rows={9} maxLength={6000} placeholder="Write your message here..." /></label>
               </> : isRomance ? <>
                 <label className="full-field">Love Notes<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={4} maxLength={6000} /></label>
-                <label className="full-field">{proposal.relationshipType === "Something else…" ? "Your question" : "The big question"}<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
+                <label className="full-field">The big question<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
                 <label>Yes button<input name="yesButtonText" value={proposal.yesButtonText} onChange={setField} maxLength={50} /></label>
                 <label>Celebration headline<input name="congratulatoryHeading" value={proposal.congratulatoryHeading} onChange={setField} maxLength={70} /></label>
                 <label>Your sign-off<input name="signature" value={proposal.signature} onChange={setField} maxLength={70} /></label>
@@ -347,7 +371,8 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
               <div className="studio-history-actions"><button type="button" className="button-secondary" onClick={undo} disabled={!history.current.length}>Undo</button><button type="button" className="button-secondary" onClick={redo} disabled={!redoHistory.current.length}>Redo</button><button type="button" className="button-secondary" onClick={() => {
                 if (!window.confirm("Reset the words and design to the selected occasion’s starting text? Your photos and names will stay.")) return;
                 const defaults = emptyProposal(userId, proposal.experienceType || experienceType);
-                commitProposal({ ...defaults, ...proposal, title: isRomance ? defaults.title : proposal.title, proposalQuestion: defaults.proposalQuestion, introductionMessage: defaults.introductionMessage, description: defaults.description, signature: defaults.signature, congratulatoryHeading: defaults.congratulatoryHeading, congratulatoryMessage: defaults.congratulatoryMessage, responseButtons: defaults.responseButtons, design: defaults.design, updatedAt: Date.now() });
+                const partnerRole = getProposalPartnerRole(proposal);
+                commitProposal({ ...defaults, ...proposal, title: isRomance ? defaults.title : proposal.title, relationshipType: isRomance ? `Incoming ${partnerRole === "girlfriend" ? "Girlfriend" : "Boyfriend"}` : defaults.relationshipType, proposalQuestion: isRomance ? `Will you be my ${partnerRole}?` : defaults.proposalQuestion, yesButtonText: isRomance ? `Yes, I will be your ${partnerRole} 💖` : defaults.yesButtonText, introductionMessage: defaults.introductionMessage, description: defaults.description, signature: defaults.signature, congratulatoryHeading: defaults.congratulatoryHeading, congratulatoryMessage: defaults.congratulatoryMessage, responseButtons: defaults.responseButtons, design: defaults.design, updatedAt: Date.now() });
               }}>Reset words and design</button><span className="visually-hidden" aria-live="polite">Edit history {historyVersion}</span></div>
               {!isRomance && <div className="studio-control-grid">
                 <label>Occasion
@@ -355,11 +380,11 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
                     <option value="romance">Proposal 💍</option><option value="apology">Apology 🤍</option><option value="birthday">Birthday 🎂</option><option value="closure">Breakup 🍂</option>
                   </select>
                 </label>
-                <label>Template
-                    <select value={proposal.templateId || "pressed-petals"} onChange={(event) => switchTemplate(event.target.value as ShareTemplateId)}>
-                      <option value="premiere-night">Premiere Night 🎬🌹</option><option value="pressed-petals">Pressed Petals 💌🌸</option><option value="garden-walk">Garden Walk 🌷🦋</option>
-                    </select>
-                </label>
+                {isApology ? <label>Template<input value="Celestial Apology ✦" readOnly /></label> : <label>Template
+                  <select value={proposal.templateId || "pressed-petals"} onChange={(event) => switchTemplate(event.target.value as ShareTemplateId)}>
+                    <option value="premiere-night">Premiere Night 🎬🌹</option><option value="pressed-petals">Pressed Petals 💌🌸</option><option value="garden-walk">Garden Walk 🌷🦋</option>
+                  </select>
+                </label>}
               </div>}
               {isRomance && <section className="proposal-flower-controls" aria-label="Flower decorations">
                 <p>Choose a flower, then drag it around the letter in the live preview. You can also focus a flower and use the arrow keys.</p>

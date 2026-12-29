@@ -94,6 +94,15 @@ export type Proposal = {
   };
 };
 
+export type ProposalPartnerRole = "girlfriend" | "boyfriend";
+
+export function getProposalPartnerRole(proposal: Pick<Proposal, "relationshipType" | "proposalQuestion">): ProposalPartnerRole {
+  const relationship = proposal.relationshipType.toLowerCase();
+  if (relationship.includes("incoming boyfriend") || relationship === "boyfriend" || relationship.includes("be my boyfriend")) return "boyfriend";
+  if (relationship.includes("incoming girlfriend") || relationship === "girlfriend" || relationship.includes("be my girlfriend")) return "girlfriend";
+  return proposal.proposalQuestion.toLowerCase().includes("boyfriend") ? "boyfriend" : "girlfriend";
+}
+
 export const themes: TemplateDefinition[] = [
   { id: "deep-darkness", name: "Deep Darkness", tone: "A cinematic abstract, deep-tone backdrop", family: "cinematic", mark: "A MOMENT IN THE DARK", caption: "A PRIVATE REVEAL", background: "/templates/deep-darkness.svg" },
   { id: "photo-memories", name: "Photo Memories", tone: "A warm, photographic moment", family: "memories", mark: "MADE OF MOMENTS", caption: "A MEMORY FOR YOU", background: "/templates/photo-memories.svg" },
@@ -156,7 +165,7 @@ export const emptyProposal = (ownerId = "", experienceType: ExperienceType = "ro
       sections: ["episodes", "favourites", "message"],
       hiddenSections: [],
     },
-    relationshipType: isApology ? "Apology" : isClosure ? "Breakup" : isBirthday ? "Birthday" : isPage ? "Page" : proposalQuestion,
+    relationshipType: isApology ? "Apology" : isClosure ? "Breakup" : isBirthday ? "Birthday" : isPage ? "Page" : isRomance ? "Incoming Girlfriend" : proposalQuestion,
     proposalQuestion: isPage ? "A page, just for you." : proposalQuestion,
     introductionMessage: isApology
       ? defaultMessage
@@ -169,7 +178,7 @@ export const emptyProposal = (ownerId = "", experienceType: ExperienceType = "ro
             : defaultMessage,
     pageHeading: isPage ? "A little note for you" : "",
     pageBody: "",
-    yesButtonText: isApology ? "I forgive you 🤍" : isClosure ? "I’ve read this" : isBirthday ? "Thank you 🥰" : "Yes! 💖",
+    yesButtonText: isApology ? "I forgive you 🤍" : isClosure ? "I’ve read this" : isBirthday ? "Thank you 🥰" : isRomance ? "Yes, I will be your girlfriend 💖" : "Yes! 💖",
     noButtonText: isApology ? "I need time" : isClosure ? "Send a reply" : isBirthday ? "Send a note 💌" : "Not right now",
     congratulatoryHeading: isApology ? "Thank you for hearing me." : isClosure ? "Thank you for reading." : isBirthday ? "I hope your day feels special." : "Yaaay!",
     congratulatoryMessage: isApology ? "I understand that trust takes time. I’m here when you’re ready." : isClosure ? "Thank you for the memories we shared. I wish you well." : isBirthday ? "Thank you for sharing a little piece of your day." : "You’ve just made me the happiest person. I can’t wait for all the beautiful memories ahead.",
