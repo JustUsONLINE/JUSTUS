@@ -27,7 +27,7 @@ async function request<T>(path: string, body?: Record<string, string>): Promise<
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(90_000),
     });
   } catch (reason) {
     if (reason instanceof DOMException && reason.name === "TimeoutError") {

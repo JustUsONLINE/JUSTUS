@@ -59,6 +59,11 @@ async function createHarness({
             error.code = "GEMINI_EMPTY_RESPONSE";
             error.message = "Gemini returned no text (MAX_TOKENS).";
           }
+          if (modelFailure === "timeout") {
+            error.name = "TimeoutError";
+            error.code = 23;
+            error.message = "The operation was aborted due to timeout";
+          }
           throw error;
         }
         return JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] });
@@ -184,6 +189,17 @@ test("Gemini empty response is reported with its finish reason", async () => {
   assert.equal(response.status, 502);
   assert.equal((await response.json()).code, "GEMINI_EMPTY_RESPONSE");
   assert.equal(state.modelCalls, 1);
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+});
+
+test("Gemini timeout is reported as a gateway timeout and refunded", async () => {
+  const { request, state } = await createHarness({ modelFailure: "timeout" });
+  const response = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  });
+  assert.equal(response.status, 504);
+  assert.equal((await response.json()).code, "GEMINI_TIMEOUT");
   assert.equal(state.refunds, 1);
   assert.equal(state.used, 0);
 });
