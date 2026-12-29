@@ -4,30 +4,33 @@ import { ArrowRight, ArrowUpRight, Heart, MessageCircle, Music2, RotateCcw, Volu
 import type { ExperienceType, Proposal } from "./types";
 import { recordExperienceResponse, recordYes } from "./services";
 import { LiveChatPanel } from "./LiveChat";
+import ShareTemplateExperience from "./ShareTemplateExperience";
+import type { FloralDecoration } from "./types";
 
-type Props = { proposal: Proposal; preview?: boolean };
+type Props = { proposal: Proposal; preview?: boolean; onFlowerDecorationsChange?: (decorations: FloralDecoration[]) => void };
 const recipientResponses: Record<Exclude<ExperienceType, "romance" | "page">, { id: string; label: string }[]> = {
   apology: [{ id: "hear-you", label: "I hear you" }, { id: "need-time", label: "I need time" }, { id: "talk", label: "I’d like to talk" }],
+  birthday: [{ id: "thank-you", label: "Thank you 🥰" }, { id: "send-note", label: "Send a note 💌" }],
   closure: [{ id: "acknowledge", label: "I’ve read this" }, { id: "talk", label: "I’d like to talk" }, { id: "need-time", label: "I need time" }, { id: "no-contact", label: "Please don’t contact me" }],
 };
 const flowerAssets = ["/images/petals.png", "/images/pink-1.png", "/images/pink-2.png", "/images/pink-3.png"];
 const letterFlowerAssets = ["/images/pink-1.png", "/images/pink-2.png", "/images/pink-3.png"];
+const usesShareTemplate = (proposal: Proposal, experienceType: ExperienceType) => Boolean(proposal.templateId) || experienceType === "romance";
 
-export default function ProposalExperience({ proposal, preview = false }: Props) {
+export default function ProposalExperience({ proposal, preview = false, onFlowerDecorationsChange }: Props) {
   const [opened, setOpened] = useState(false);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [envelopeAnimating, setEnvelopeAnimating] = useState(false);
   const [revealStep, setRevealStep] = useState(2);
   const [accepted, setAccepted] = useState(false);
   const [response, setResponse] = useState("");
-  const [noButtonBounce, setNoButtonBounce] = useState<"a" | "b" | null>(null);
+  const [pendingResponse, setPendingResponse] = useState<{ id: string; label: string } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [musicNeedsGesture, setMusicNeedsGesture] = useState(false);
   const [error, setError] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
-  const firstInteractionUsedRef = useRef(false);
   const envelopeTimerRef = useRef<number | null>(null);
   const experienceType = proposal.experienceType || "romance";
 
@@ -58,7 +61,7 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
     setRevealStep(2);
     setAccepted(false);
     setResponse("");
-    setNoButtonBounce(null);
+    setPendingResponse(null);
     setChatOpen(false);
     setMusicOn(false);
     setMusicNeedsGesture(false);
@@ -67,23 +70,6 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
       if (envelopeTimerRef.current !== null) window.clearTimeout(envelopeTimerRef.current);
     };
   }, [proposal.id, proposal.slug]);
-
-  const startMusicOnFirstInteraction = () => {
-    if (firstInteractionUsedRef.current) return;
-    firstInteractionUsedRef.current = true;
-    if (!preview && proposal.backgroundMusic && experienceType !== "closure" && !audioRef.current?.paused) return;
-    if (!preview && proposal.backgroundMusic && experienceType !== "closure") void startMusic();
-  };
-
-  useEffect(() => {
-    firstInteractionUsedRef.current = false;
-  }, [proposal.id, proposal.slug]);
-
-  useEffect(() => {
-    if (!preview && proposal.backgroundMusic && experienceType !== "closure") {
-    void startMusic();
-    }
-  }, [proposal.id, proposal.slug, proposal.backgroundMusic, preview, experienceType, startMusic]);
 
   useEffect(() => {
     if (preview || !proposal.backgroundMusic || experienceType === "closure" || !("mediaSession" in navigator)) return;
@@ -105,45 +91,37 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
     };
   }, [proposal.backgroundMusic, proposal.recipientName, proposal.senderName, proposal.title, preview, experienceType, startMusic]);
 
-  const accept = async () => {
-    if (busy || accepted) return;
-    setBusy(true);
-    if (proposal.settings?.musicAfterYes && proposal.backgroundMusic) await startMusic();
-    if (!preview && proposal.slug) {
-      try { await recordYes(proposal.slug); }
-      catch {
-        audioRef.current?.pause();
-        setMusicOn(false);
-        setError("We couldn’t save your response. Please try again.");
-        setBusy(false);
-        return;
-      }
-    }
-    setAccepted(true);
-    setChatOpen(true);
-    setBusy(false);
-  };
-
-  const respond = async (responseType: string) => {
+  const accept = () => setPendingResponse({ id: "yes", label: proposal.yesButtonText || "Yes, absolutely!" });
+  const respond = (responseType: string, label: string) => {
     if (busy || response) return;
+    setPendingResponse({ id: responseType, label });
+  };
+  const confirmResponse = async () => {
+    if (!pendingResponse || busy || response) return;
     setBusy(true);
+    if (pendingResponse.id === "yes" && proposal.settings?.musicAfterYes && proposal.backgroundMusic) await startMusic();
     if (!preview && proposal.slug) {
-      try { await recordExperienceResponse(proposal.slug, responseType); }
+      try {
+        if (pendingResponse.id === "yes") await recordYes(proposal.slug);
+        else await recordExperienceResponse(proposal.slug, pendingResponse.id);
+      }
       catch {
         setError("We couldn’t save your response. Please try again.");
         setBusy(false);
         return;
       }
     }
-    setResponse(responseType);
-    setChatOpen(true);
+    setAccepted(pendingResponse.id === "yes");
+    setResponse(pendingResponse.id === "yes" ? "" : pendingResponse.id);
+    setPendingResponse(null);
+    if (!preview) setChatOpen(true);
     setBusy(false);
   };
 
   const playAgain = () => {
     setAccepted(false);
     setResponse("");
-    setNoButtonBounce(null);
+    setPendingResponse(null);
     setChatOpen(false);
     setOpened(false);
     setEnvelopeOpen(false);
@@ -157,7 +135,6 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
   };
 
   const reveal = () => {
-    if (!preview && proposal.backgroundMusic && !musicOn) void startMusic();
     setOpened(true);
     setRevealStep(experienceType !== "closure" && proposal.suspenseMode === "three-step" ? 0 : 2);
   };
@@ -180,10 +157,11 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
     ? "Thank you for sharing how you feel."
     : "Thank you for taking a moment to read this.";
 
+  if (usesShareTemplate(proposal, experienceType)) return <ShareTemplateExperience proposal={proposal} preview={preview} onFlowerDecorationsChange={onFlowerDecorationsChange} />;
   if (experienceType === "page") return <PageRecipientExperience proposal={proposal} />;
 
   return (
-    <main className={theme} onPointerDownCapture={startMusicOnFirstInteraction} onKeyDownCapture={startMusicOnFirstInteraction}>
+    <main className={theme}>
       <div className="experience-wash" />
       <div className="romantic-flowers" aria-hidden="true">{Array.from({ length: 16 }, (_, index) => <span key={index} style={{ "--flower-index": index } as CSSProperties}><img src={flowerAssets[index % flowerAssets.length]} alt="" /></span>)}</div>
       {accepted && experienceType === "romance" && proposal.settings?.confetti && <div className="confetti" aria-hidden="true">{Array.from({ length: 42 }, (_, i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</div>}
@@ -254,26 +232,14 @@ export default function ProposalExperience({ proposal, preview = false }: Props)
           <h2 className="proposal-question">{proposal.proposalQuestion}</h2>
           {experienceType !== "romance" && <p className="experience-closing">{proposal.congratulatoryMessage}</p>}
           {experienceType === "romance" ? <div className="choice-area">
-            <button className="choice-yes" onClick={accept} disabled={busy}>{busy ? "One moment…" : proposal.yesButtonText || "Yes, absolutely!"}</button>
-            <button
-              className={`choice-no${noButtonBounce ? ` is-bouncing-${noButtonBounce}` : ""}`}
-              onPointerEnter={() => {
-                if (window.matchMedia("(hover: hover)").matches) {
-                  setNoButtonBounce((current) => current === "a" ? "b" : "a");
-                }
-              }}
-              onPointerDown={() => setNoButtonBounce((current) => current === "a" ? "b" : "a")}
-              onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setNoButtonBounce((current) => current === "a" ? "b" : "a");
-                }
-              }}
-              disabled={busy}
-              aria-label={`${proposal.noButtonText || "Not right now"}. Bounces away when tapped.`}
-            >{proposal.noButtonText || "Not right now"}</button>
-          </div> : <div className="recipient-responses">{recipientResponses[experienceType].map((item) => <button key={item.id} onClick={() => void respond(item.id)} disabled={busy}>{item.label}<ArrowRight size={15} /></button>)}</div>}
+            <button className="choice-yes" onClick={accept} disabled={busy}>{proposal.yesButtonText || "Yes, absolutely!"}</button>
+            <button className="choice-no" onClick={() => respond("no", proposal.noButtonText || "Not right now")} disabled={busy}>{proposal.noButtonText || "Not right now"}</button>
+          </div> : <div className="recipient-responses">{recipientResponses[experienceType].map((item) => <button key={item.id} onClick={() => respond(item.id, item.label)} disabled={busy}>{item.label}<ArrowRight size={15} /></button>)}</div>}
+          {pendingResponse && <div className="response-confirmation" role="group" aria-label="Confirm your response">
+            <p>Send “{pendingResponse.label}” to {proposal.senderName || "the sender"}?</p>
+            <button type="button" onClick={() => setPendingResponse(null)} disabled={busy}>Cancel</button>
+            <button type="button" className="button-primary" onClick={() => void confirmResponse()} disabled={busy}>{busy ? "Sending…" : "Confirm and send"}</button>
+          </div>}
           {error && <p className="experience-error" role="alert">{error}</p>}
           {experienceType === "romance" && <p className="experience-footer">Made with care, just for you <span>·</span> {proposal.senderName}</p>}
         </section>

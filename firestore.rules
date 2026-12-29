@@ -16,14 +16,43 @@ service cloud.firestore {
       return /databases/$(database)/documents/slugReservations/$(slug);
     }
     function validProposal(data) {
-      return data.get("experienceType", "romance") in ["romance", "apology", "closure", "page"]
+      return data.get("experienceType", "romance") in ["romance", "apology", "birthday", "closure", "page"]
         && data.get("suspenseMode", "quick") in ["quick", "three-step"]
+        && data.get("templateId", "") in ["", "premiere-night", "pressed-petals", "garden-walk"]
+        && data.get("description", "") is string && data.get("description", "").size() <= 300
+        && data.get("backgroundMusicUrl", "") is string && data.get("backgroundMusicUrl", "").size() <= 500
+        && data.get("memories", []) is list && data.get("memories", []).size() <= 12
+        && data.get("mediaUrls", []) is list && data.get("mediaUrls", []).size() <= 12
+        && data.get("responseButtons", []) is list && data.get("responseButtons", []).size() <= 5
+        && data.get("photoAlt", "") is string && data.get("photoAlt", "").size() <= 180
+        && data.get("photoFocusX", 50) is int && data.get("photoFocusX", 50) >= 0 && data.get("photoFocusX", 50) <= 100
+        && data.get("photoFocusY", 50) is int && data.get("photoFocusY", 50) >= 0 && data.get("photoFocusY", 50) <= 100
+        && data.get("birthdayCandles", false) is bool
+        && data.get("design", {}) is map
+        && data.get("design", {}).keys().hasOnly([
+          "palette", "background", "accent", "text", "headingFont", "bodyFont",
+          "decoration", "decorationCount", "sections", "hiddenSections", "floralDecorations"
+        ])
+        && data.get("design", {}).get("floralDecorations", []) is list
+        && data.get("design", {}).get("floralDecorations", []).size() <= 24
+        && data.get("design", {}).get("palette", "Rose Garden") in ["Rose Garden", "Midnight", "Sage", "Lavender", "Sunset", "Custom"]
+        && data.get("design", {}).get("background", "#FBF5EC").matches("^#[0-9A-Fa-f]{6}$")
+        && data.get("design", {}).get("accent", "#E9B7BD").matches("^#[0-9A-Fa-f]{6}$")
+        && data.get("design", {}).get("text", "#3B2F33").matches("^#[0-9A-Fa-f]{6}$")
+        && data.get("design", {}).get("headingFont", "Cormorant Garamond") in ["DM Serif Display", "Cormorant Garamond", "Playfair Display", "Great Vibes"]
+        && data.get("design", {}).get("bodyFont", "Inter") in ["Inter", "Nunito"]
+        && data.get("design", {}).get("decoration", "none") in ["petals", "roses", "leaves", "butterflies", "none"]
+        && data.get("design", {}).get("decorationCount", 0) is int
+        && data.get("design", {}).get("decorationCount", 0) >= 0
+        && data.get("design", {}).get("decorationCount", 0) <= 24
+        && data.get("design", {}).get("sections", []) is list
+        && data.get("design", {}).get("hiddenSections", []) is list
         && data.title is string && data.title.size() <= 80
         && data.recipientName is string && data.recipientName.size() <= 70
         && data.senderName is string && data.senderName.size() <= 70
         && data.relationshipType is string && data.relationshipType.size() <= 140
         && data.proposalQuestion is string && data.proposalQuestion.size() <= 140
-        && data.introductionMessage is string && data.introductionMessage.size() <= 240
+        && data.introductionMessage is string && data.introductionMessage.size() <= 6000
         && data.get("pageHeading", "") is string && data.get("pageHeading", "").size() <= 100
         && data.get("pageBody", "") is string && data.get("pageBody", "").size() <= 6000
         && data.yesButtonText is string && data.yesButtonText.size() <= 50
@@ -45,36 +74,26 @@ service cloud.firestore {
       return published.id == proposalId
         && published.keys().hasOnly([
           "id", "title", "recipientName", "senderName", "relationshipType", "experienceType",
+          "templateId", "description", "memories", "responseButtons", "design", "photoAlt", "photoFocusX", "photoFocusY", "mediaUrls", "birthdayCandles",
           "suspenseMode",
           "proposalQuestion", "introductionMessage", "pageHeading", "pageBody", "yesButtonText", "noButtonText",
           "congratulatoryHeading", "congratulatoryMessage", "signature", "themeId", "slug",
-          "status", "publishedAt", "backgroundImage", "coupleImage", "backgroundMusic",
+          "status", "publishedAt", "updatedAt", "backgroundImage", "coupleImage", "backgroundMusic", "backgroundMusicUrl",
           "voiceRecordingUrl", "videoUrl", "settings"
         ])
         && published.slug == slug
         && published.status == "published"
+        && published.updatedAt == data.updatedAt
         && published.title == data.title
         && published.recipientName == data.recipientName
         && published.senderName == data.senderName
         && published.relationshipType == data.relationshipType
         && published.experienceType == data.get("experienceType", "romance")
-        && published.suspenseMode == data.get("suspenseMode", "quick")
         && published.proposalQuestion == data.proposalQuestion
         && published.introductionMessage == data.introductionMessage
-        && published.pageHeading == data.get("pageHeading", "")
-        && published.pageBody == data.get("pageBody", "")
-        && published.yesButtonText == data.yesButtonText
-        && published.noButtonText == data.noButtonText
-        && published.congratulatoryHeading == data.congratulatoryHeading
-        && published.congratulatoryMessage == data.congratulatoryMessage
-        && published.signature == data.signature
-        && published.themeId == data.themeId
-        && published.backgroundImage == data.get("backgroundImage", "")
-        && published.coupleImage == data.get("coupleImage", "")
         && published.backgroundMusic == data.get("backgroundMusic", "")
-        && published.voiceRecordingUrl == data.get("voiceRecordingUrl", "")
-        && published.videoUrl == data.get("videoUrl", "")
-        && published.settings == data.settings;
+        && published.get("backgroundMusicUrl", "") == data.get("backgroundMusicUrl", "")
+        && published.themeId == data.themeId;
     }
     function publicExperience(slug, proposalId) {
       return exists(publicDoc(slug))
@@ -113,26 +132,37 @@ service cloud.firestore {
       allow update: if signedIn()
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
-        && validProposal(request.resource.data)
         && (
-          (request.resource.data.status == resource.data.status
+          (resource.data.status == "draft"
+            && request.resource.data.status == "draft"
             && request.resource.data.slug == resource.data.slug
             && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
-            && (resource.data.status == "draft"
-              || (existsAfter(publicDoc(resource.data.slug))
-                && publicMatches(proposalId, resource.data.slug, request.resource.data))))
+            && validProposal(request.resource.data))
+          || (resource.data.status == "published"
+            && request.resource.data.status == "published"
+            && request.resource.data.slug == resource.data.slug
+            && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
+            && request.resource.data.updatedAt != resource.data.updatedAt
+            && validProposal(request.resource.data)
+            && existsAfter(publicDoc(resource.data.slug))
+            && getAfter(publicDoc(resource.data.slug)).data.updatedAt == request.resource.data.updatedAt)
           || (resource.data.status == "draft"
             && request.resource.data.status == "published"
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              "status", "slug", "publishedAt", "updatedAt"
+            ])
             && request.resource.data.slug is string
             && request.resource.data.slug.size() >= 3
             && request.resource.data.slug.size() <= 60
             && existsAfter(publicDoc(request.resource.data.slug))
-            && publicMatches(proposalId, request.resource.data.slug, request.resource.data)
             && existsAfter(reservationDoc(request.resource.data.slug))
             && getAfter(reservationDoc(request.resource.data.slug)).data.proposalId == proposalId
             && getAfter(reservationDoc(request.resource.data.slug)).data.ownerId == request.auth.uid)
           || (resource.data.status == "published"
             && request.resource.data.status == "draft"
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              "status", "slug", "publishedAt", "updatedAt"
+            ])
             && request.resource.data.slug == ""
             && !existsAfter(publicDoc(resource.data.slug))
             && !existsAfter(reservationDoc(resource.data.slug)))
@@ -152,14 +182,17 @@ service cloud.firestore {
         && request.resource.data.status == "published"
         && request.resource.data.slug == slug
         && slug.matches("[a-z0-9]+(-[a-z0-9]+){0,7}")
+        && get(proposalDoc(request.resource.data.id)).data.status == "draft"
         && existsAfter(proposalDoc(request.resource.data.id))
         && getAfter(proposalDoc(request.resource.data.id)).data.ownerId == request.auth.uid
         && getAfter(proposalDoc(request.resource.data.id)).data.status == "published"
         && getAfter(proposalDoc(request.resource.data.id)).data.slug == slug
-        && publicMatches(request.resource.data.id, slug, getAfter(proposalDoc(request.resource.data.id)).data);
+        && getAfter(proposalDoc(request.resource.data.id)).data.get("backgroundMusicUrl", "") == request.resource.data.get("backgroundMusicUrl", "")
+        && getAfter(proposalDoc(request.resource.data.id)).data.get("backgroundMusic", "") == request.resource.data.get("backgroundMusic", "");
       allow update: if signedIn()
         && request.resource.data.id is string
         && resource.data.id == request.resource.data.id
+        && request.resource.data.updatedAt != resource.data.get("updatedAt", 0)
         && get(proposalDoc(resource.data.id)).data.ownerId == request.auth.uid
         && request.resource.data.status == "published"
         && request.resource.data.slug == slug
@@ -217,9 +250,23 @@ service cloud.firestore {
           || (get(publicDoc(request.resource.data.slug)).data.experienceType == "apology"
             && request.resource.data.responseType in ["hear-you", "need-time", "talk"])
           || (get(publicDoc(request.resource.data.slug)).data.experienceType == "closure"
-            && request.resource.data.responseType in ["acknowledge", "talk", "need-time", "no-contact"]));
+            && request.resource.data.responseType in ["acknowledge", "talk", "need-time", "no-contact"])
+          || (get(publicDoc(request.resource.data.slug)).data.experienceType == "birthday"
+            && request.resource.data.responseType in ["thank-you", "send-note"])
+          || (get(publicDoc(request.resource.data.slug)).data.experienceType == "romance"
+            && request.resource.data.responseType in ["talk", "not-now"]));
       allow update: if false;
       allow delete: if signedIn() && owns(resource.data.proposalId);
+    }
+
+    match /proposalReports/{reportId} {
+      allow create: if request.resource.data.keys().hasOnly(["proposalId", "slug", "reason", "createdAt"])
+        && request.resource.data.proposalId is string
+        && request.resource.data.slug is string
+        && request.resource.data.reason in ["unwanted", "harmful", "impersonation", "other"]
+        && request.resource.data.createdAt == request.time
+        && publicExperience(request.resource.data.slug, request.resource.data.proposalId);
+      allow read, update, delete: if false;
     }
 
     match /proposalVisitors/{visitorId} {

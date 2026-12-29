@@ -59,8 +59,9 @@ export async function saveProposal(proposal: Proposal, user: User, onDocumentId?
   const proposalFields = Object.fromEntries(
     Object.entries(proposal).filter(([key, value]) => value !== undefined && (key !== "publishedAt" || typeof value === "number")),
   );
+  const updatedAt = Math.max(Date.now(), (proposal.updatedAt || 0) + 1);
   const saved = {
-    ...proposalFields, id, ownerId: user.uid, updatedAt: Date.now(), createdAt: proposal.createdAt || Date.now(),
+    ...proposalFields, id, ownerId: user.uid, updatedAt, createdAt: proposal.createdAt || Date.now(),
     ...(typeof proposal.publishedAt === "number" ? { publishedAt: proposal.publishedAt } : {}),
   } as Proposal;
   if (saved.status === "draft") {
@@ -94,27 +95,27 @@ export async function fetchPublicProposal(slug: string): Promise<Proposal | null
   void trackView(slug).catch((reason) => console.error("Could not record proposal visit:", reason));
   return proposal;
 }
-export async function publishProposal(proposalId: string, slug: string) {
+export async function publishProposal(proposalId: string, _slug: string) {
   needFirebase();
   const proposalRef = doc(db!, "proposals", proposalId);
-  const requestedSlug = slugify(slug);
-  const baseSlug = requestedSlug.length >= 3 ? requestedSlug : "my-moment";
   const publishedSlug = await runTransaction(db!, async (transaction) => {
     const proposalSnapshot = await transaction.get(proposalRef);
     if (!proposalSnapshot.exists() || proposalSnapshot.data().ownerId !== auth!.currentUser?.uid) {
       throw new Error("You can only publish your own experiences.");
     }
     const proposal = proposalSnapshot.data() as Proposal;
-    let candidate = baseSlug.slice(0, 60);
+    let candidate = proposal.slug && /^[a-f0-9]{32}$/.test(proposal.slug)
+      ? proposal.slug
+      : crypto.randomUUID().replace(/-/g, "");
     let reservationRef = doc(db!, "slugReservations", candidate);
     let reservationSnapshot = await transaction.get(reservationRef);
     let publicRef = doc(db!, "publicProposals", candidate);
     let publicRecordSnapshot = await transaction.get(publicRef);
-    for (let suffix = 2; (
+    for (let attempt = 0; (
       (reservationSnapshot.exists() && reservationSnapshot.data().proposalId !== proposalId)
       || (publicRecordSnapshot.exists() && publicRecordSnapshot.data().id !== proposalId)
-    ) && suffix <= 20; suffix += 1) {
-      candidate = `${baseSlug.slice(0, 60 - String(suffix).length - 1)}-${suffix}`;
+    ) && attempt < 20; attempt += 1) {
+      candidate = crypto.randomUUID().replace(/-/g, "");
       reservationRef = doc(db!, "slugReservations", candidate);
       reservationSnapshot = await transaction.get(reservationRef);
       publicRef = doc(db!, "publicProposals", candidate);
@@ -124,7 +125,8 @@ export async function publishProposal(proposalId: string, slug: string) {
       || (publicRecordSnapshot.exists() && publicRecordSnapshot.data().id !== proposalId)) {
       throw new Error("We couldn’t find an available link name. Please try a different one.");
     }
-    const published = { ...proposal, slug: candidate, status: "published" as const, publishedAt: Date.now(), updatedAt: Date.now() };
+    const updatedAt = Math.max(Date.now(), proposal.updatedAt + 1);
+    const published = { ...proposal, slug: candidate, status: "published" as const, publishedAt: Date.now(), updatedAt };
     transaction.set(reservationRef, { proposalId, ownerId: auth!.currentUser!.uid });
     transaction.set(publicRef, publicSnapshot(published));
     transaction.set(proposalRef, published);
@@ -148,12 +150,21 @@ export async function unpublishProposal(proposalId: string) {
     transaction.update(proposalRef, { status: "draft", slug: "", publishedAt: deleteField(), updatedAt: Date.now() });
   });
 }
-const slugify = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 8).join("-").slice(0, 60);
-
 function publicSnapshot(proposal: Proposal) {
   return {
     id: proposal.id, title: proposal.title, recipientName: proposal.recipientName, senderName: proposal.senderName,
+    ...(proposal.templateId ? {
+      templateId: proposal.templateId, description: proposal.description || "",
+      memories: proposal.memories || [], responseButtons: proposal.responseButtons || [],
+      design: proposal.design || {
+        palette: "Midnight", background: "#1B0F1A", accent: "#E8829B", text: "#F3DDB3",
+        headingFont: "DM Serif Display", bodyFont: "Inter", decoration: "roses",
+        decorationCount: 8, sections: ["episodes", "favourites", "message"], hiddenSections: [],
+      },
+      photoAlt: proposal.photoAlt || "", photoFocusX: proposal.photoFocusX ?? 50,
+      photoFocusY: proposal.photoFocusY ?? 50, mediaUrls: proposal.mediaUrls || [],
+      birthdayCandles: proposal.birthdayCandles === true,
+    } : {}),
     relationshipType: proposal.relationshipType, experienceType: proposal.experienceType || "romance",
     suspenseMode: proposal.suspenseMode || "quick",
     proposalQuestion: proposal.proposalQuestion, introductionMessage: proposal.introductionMessage,
@@ -161,8 +172,9 @@ function publicSnapshot(proposal: Proposal) {
     yesButtonText: proposal.yesButtonText, noButtonText: proposal.noButtonText,
     congratulatoryHeading: proposal.congratulatoryHeading, congratulatoryMessage: proposal.congratulatoryMessage,
     signature: proposal.signature, themeId: proposal.themeId, slug: proposal.slug, status: "published",
-    publishedAt: proposal.publishedAt || Date.now(), backgroundImage: proposal.backgroundImage || "",
+    publishedAt: proposal.publishedAt || Date.now(), updatedAt: proposal.updatedAt, backgroundImage: proposal.backgroundImage || "",
     coupleImage: proposal.coupleImage || "", backgroundMusic: proposal.backgroundMusic || "",
+    backgroundMusicUrl: proposal.backgroundMusicUrl || "",
     voiceRecordingUrl: proposal.voiceRecordingUrl || "", videoUrl: proposal.videoUrl || "", settings: proposal.settings,
   };
 }
@@ -210,17 +222,37 @@ export async function recordExperienceResponse(slug: string, responseType: strin
   needFirebase();
   return recordResponse(slug, responseType);
 }
+export async function recordProposalReport(slug: string, reason: string) {
+  needFirebase();
+  if (!["unwanted", "harmful", "impersonation", "other"].includes(reason)) {
+    throw new Error("Choose a reason before sending your report.");
+  }
+  const publicRef = doc(db!, "publicProposals", slug);
+  const publicSnapshot = await getDoc(publicRef);
+  if (!publicSnapshot.exists() || publicSnapshot.data().status !== "published") {
+    throw new Error("This experience is no longer available.");
+  }
+  const reportRef = doc(collection(db!, "proposalReports"));
+  await setDoc(reportRef, {
+    proposalId: publicSnapshot.data().id,
+    slug,
+    reason,
+    createdAt: serverTimestamp(),
+  });
+}
 async function recordResponse(slug: string, responseType: string) {
   const publicRef = doc(db!, "publicProposals", slug);
   const publicSnapshot = await getDoc(publicRef);
   if (!publicSnapshot.exists() || publicSnapshot.data().status !== "published") throw new Error("This experience is no longer available.");
   const proposal = publicSnapshot.data() as Proposal;
-  const allowed: Record<string, string[]> = {
-    romance: ["no"],
+  const legacyAllowed: Record<string, string[]> = {
+  romance: ["yes", "no"],
     apology: ["hear-you", "need-time", "talk"],
     closure: ["acknowledge", "talk", "need-time", "no-contact"],
+  birthday: ["thank-you", "send-note"],
   };
-  if (responseType !== "yes" && !allowed[proposal.experienceType || "romance"]?.includes(responseType)) {
+  const allowed = proposal.responseButtons?.map((button) => button.id) || legacyAllowed[proposal.experienceType || "romance"] || [];
+  if (!allowed.includes(responseType)) {
     throw new Error("Choose a response available for this experience.");
   }
   const visitorId = await visitorHash();
@@ -252,12 +284,18 @@ export async function fetchAnalytics(proposalId: string) {
   };
   const lastViewedAt = Math.max(0, ...visitors.docs.map((item) => millis(item.data().lastViewedAt)));
   const lastResponseAt = Math.max(0, ...responses.docs.map((item) => millis(item.data().createdAt)));
+  const responseItems = responses.docs.map((item) => ({
+    proposalId: item.data().proposalId as string,
+    responseType: item.data().responseType as string,
+    createdAt: millis(item.data().createdAt),
+  }));
   return {
     totalViews: visitors.docs.reduce((sum, item) => sum + Number(item.data().totalViews || 0), 0),
     uniqueViews: visitors.size,
     yesResponses: responsesByType.yes || 0,
     totalResponses: responses.size,
     responsesByType,
+    responses: responseItems,
     lastViewedAt,
     lastResponseAt,
   };

@@ -1,14 +1,24 @@
-import { useEffect, useState, type ChangeEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, ImagePlus, LoaderCircle, Music2, Smartphone, Monitor, Video } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, Link2, LoaderCircle, Music2, Smartphone, Monitor, Upload, Video } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { ExperienceType, Proposal } from "./types";
+import type { ExperienceType, Proposal, ShareTemplateId } from "./types";
 import { emptyProposal } from "./types";
+import { proposalFlowerOptions } from "./proposalFlowers";
 import { fetchProposals, saveProposal, uploadProposalImage, uploadProposalMusic, uploadProposalVoice, uploadProposalVideo, publishProposal } from "./services";
 import { auth } from "./firebase";
 import ProposalExperience from "./ProposalExperience";
 import VoiceRecorder from "./VoiceRecorder";
 
-const slugify = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 8).join("-").slice(0, 60);
+function contrastRatio(foreground: string, background: string) {
+  const luminance = (color: string) => {
+    const channels = color.match(/[0-9a-f]{2}/gi)?.map((value) => parseInt(value, 16) / 255) || [0, 0, 0];
+    const linear = channels.map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  };
+  const first = luminance(foreground);
+  const second = luminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
 function withTimeout<T>(operation: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timeout: number;
   return Promise.race([
@@ -17,6 +27,27 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number, message: strin
       timeout = window.setTimeout(() => reject(new Error(message)), timeoutMs);
     }),
   ]).finally(() => window.clearTimeout(timeout));
+}
+function validateMusicLink(value: string) {
+  if (!value.trim()) return "";
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (url.protocol !== "https:") return "Use a secure https:// link from Spotify, Audiomack, or Apple Music.";
+    if (host === "open.spotify.com") {
+      const parts = url.pathname.split("/").filter(Boolean).filter((part) => !part.startsWith("intl-"));
+      if (["track", "album", "playlist", "episode", "show"].includes(parts[0]) && parts[1]) return "";
+    }
+    if (host === "music.apple.com" && /^\/[a-z]{2}\/(album|playlist|music-video|station)\/[^/]+\/[a-z0-9._-]+(?:\/|$)/i.test(url.pathname)) return "";
+    if (host === "audiomack.com") {
+      const parts = url.pathname.split("/").filter(Boolean);
+      if ((parts[0] === "embed" && parts[1] === "song" && parts[2] && parts[3])
+        || (parts[0] && parts[1] === "song" && parts[2])) return "";
+    }
+  } catch {
+    return "Enter a full music link, including https://.";
+  }
+  return "Use a Spotify, Audiomack, or Apple Music song, album, or playlist link.";
 }
 type Props = { userId: string; userName: string; experienceType?: ExperienceType };
 
@@ -32,38 +63,127 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const [music, setMusic] = useState<File | null>(null);
+  const [musicLinkInput, setMusicLinkInput] = useState("");
+  const [musicLinkError, setMusicLinkError] = useState("");
   const [voice, setVoice] = useState<Blob | null>(null);
   const [video, setVideo] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState("");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
+  const history = useRef<Proposal[]>([]);
+  const redoHistory = useRef<Proposal[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const isRomance = (proposal.experienceType || experienceType) === "romance";
   const isApology = (proposal.experienceType || experienceType) === "apology";
   const isPage = (proposal.experienceType || experienceType) === "page";
-  const returnTo = isApology ? "/apologies" : (proposal.experienceType || experienceType) === "closure" ? "/breakup" : isPage ? "/pages" : "/dashboard";
+  const isBirthday = (proposal.experienceType || experienceType) === "birthday";
+  const returnTo = isApology ? "/apologies" : (proposal.experienceType || experienceType) === "closure" ? "/breakup" : isPage ? "/pages" : isBirthday ? "/birthdays" : "/dashboard";
   const previewStep = 3;
   const steps = ["The basics", "Your words", "Personal touches", "Preview"];
+  const textContrast = contrastRatio(proposal.design?.text || "#3B2F33", proposal.design?.background || "#FBF5EC");
 
   useEffect(() => {
-    if (!id) { setProposal({ ...emptyProposal(userId, experienceType), senderName: userName || (experienceType === "page" ? "Someone" : "") }); return; }
+    if (!id) {
+      setProposal({ ...emptyProposal(userId, experienceType), senderName: userName || (experienceType === "page" ? "Someone" : "") });
+      setMusicLinkInput("");
+      setMusicLinkError("");
+      return;
+    }
     let active = true;
     fetchProposals(userId).then((list) => {
       const found = list.find((item) => item.id === id);
-      if (active && found) setProposal(found);
-      if (active && !found) setError("We couldn’t find that proposal in your account.");
+      if (active && found) {
+        const defaults = emptyProposal(userId, "romance");
+        const oldDefaultMessage = "Every ordinary day became my favourite once you were in it. I want all the rest of them with you. Will you marry me? 💍🌹";
+        const isRomanceProposal = (found.experienceType || "romance") === "romance";
+        const hasGeneratedRomanceTitle = isRomanceProposal
+          && found.proposalQuestion === defaults.proposalQuestion
+          && (/^A note for /i.test(found.title || "")
+            || found.title === defaults.proposalQuestion
+            || found.title === "A Special Moment I've been waiting for");
+        setProposal(isRomanceProposal ? {
+          ...found,
+          ...(found.introductionMessage === oldDefaultMessage ? { introductionMessage: defaults.introductionMessage } : {}),
+          ...(hasGeneratedRomanceTitle ? { title: defaults.title } : {}),
+        } : found);
+        setMusicLinkInput(found.backgroundMusicUrl || "");
+      }
+      if (active && !found) setError("We couldn’t find that experience in your account.");
     }).catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load this proposal."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [id, userId, userName, experienceType]);
 
-  const set = <K extends keyof Proposal>(key: K, value: Proposal[K]) => setProposal((current) => ({ ...current, [key]: value, updatedAt: Date.now() }));
+  const commitProposal = (next: Proposal) => {
+    history.current = [...history.current.slice(-39), proposal];
+    redoHistory.current = [];
+    setProposal(next);
+    setHistoryVersion((version) => version + 1);
+  };
+  const undo = () => {
+    const previous = history.current.pop();
+    if (!previous) return;
+    redoHistory.current.push(proposal);
+    setProposal(previous);
+    setHistoryVersion((version) => version + 1);
+  };
+  const redo = () => {
+    const next = redoHistory.current.pop();
+    if (!next) return;
+    history.current.push(proposal);
+    setProposal(next);
+    setHistoryVersion((version) => version + 1);
+  };
+  const set = <K extends keyof Proposal>(key: K, value: Proposal[K]) => commitProposal({
+    ...proposal, [key]: value, updatedAt: Date.now(),
+    ...(key === "proposalQuestion" && !proposal.title ? { title: value as string } : {}),
+  });
   const setField = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = event.target;
-    setProposal((current) => ({ ...current, [name]: value, updatedAt: Date.now(), ...(name === "recipientName" && !current.title ? { title: `A note for ${value}` } : {}) }));
+    commitProposal({ ...proposal, [name]: value, updatedAt: Date.now(), ...(name === "recipientName" && !proposal.title ? { title: `A note for ${value}` } : {}) });
+  };
+  const switchTemplate = (templateId: ShareTemplateId) => {
+    const nextDesign = templateId === "premiere-night"
+      ? { palette: "Midnight" as const, background: "#1B0F1A", accent: "#E8829B", text: "#F3DDB3", headingFont: "DM Serif Display", bodyFont: "Inter" }
+      : templateId === "pressed-petals"
+        ? { palette: "Rose Garden" as const, background: "#FBF5EC", accent: "#E9B7BD", text: "#3B2F33", headingFont: "Cormorant Garamond", bodyFont: "Nunito" }
+        : { palette: "Lavender" as const, background: "#FFFDF8", accent: "#B9A7D6", text: "#3B2F33", headingFont: "Playfair Display", bodyFont: "Nunito" };
+    commitProposal({ ...proposal, templateId, design: { ...proposal.design!, ...nextDesign }, updatedAt: Date.now() });
+  };
+  const switchOccasion = (nextType: ExperienceType) => {
+    const currentType = proposal.experienceType || experienceType;
+    if (nextType === currentType || nextType === "page") return;
+    const currentDefaults = emptyProposal(userId, currentType);
+    const nextDefaults = emptyProposal(userId, nextType);
+    const textFields = ["title", "proposalQuestion", "introductionMessage", "description", "congratulatoryHeading", "congratulatoryMessage", "signature", "yesButtonText", "noButtonText"] as const;
+    const preservedWords = Object.fromEntries(textFields
+      .filter((key) => proposal[key] !== currentDefaults[key] && proposal[key] !== "")
+      .map((key) => [key, proposal[key]]));
+    const wordsToReplace = textFields.filter((key) => proposal[key] !== currentDefaults[key] && proposal[key] !== "" && nextDefaults[key] !== proposal[key]);
+    if (wordsToReplace.length && !window.confirm("You’ve edited some words. Keep them while changing the occasion? Your photos and wording will stay as they are.")) return;
+    commitProposal({
+      ...nextDefaults,
+      ...proposal,
+      ...preservedWords,
+      experienceType: nextType,
+      responseButtons: nextDefaults.responseButtons,
+      design: proposal.design,
+      updatedAt: Date.now(),
+    });
+  };
+  const setDesign = <K extends keyof NonNullable<Proposal["design"]>>(key: K, value: NonNullable<Proposal["design"]>[K]) => {
+    commitProposal({ ...proposal, design: { ...proposal.design!, [key]: value }, updatedAt: Date.now() });
   };
   const save = async (publish = false) => {
     if (!auth?.currentUser) { setError("Please sign in again to continue."); return; }
+    const linkError = validateMusicLink(musicLinkInput);
+    if (linkError) {
+      setMusicLinkError(linkError);
+      setError("Fix the music link before saving.");
+      return;
+    }
+    const setProgress = (stage: string) => setSavingStage(publish ? "Publishing" : stage);
     setSaving(true);
-    setSavingStage(publish ? "Saving draft to Firebase…" : "Saving your draft…");
+    setProgress("Saving your draft…");
     setError("");
     try {
       let saved = await withTimeout(
@@ -74,33 +194,32 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
         "The save is taking longer than expected. Check your connection and retry. Your experience is still open here.",
       );
       if (photo) {
-        setSavingStage("Uploading your photo…");
+        setProgress("Uploading your photo…");
         const url = await uploadProposalImage(photo, userId, saved.id);
         saved = await saveProposal({ ...saved, backgroundImage: url }, auth.currentUser);
       }
       if (music) {
-        setSavingStage("Uploading your music…");
+        setProgress("Uploading your music…");
         const url = await uploadProposalMusic(music, userId, saved.id);
         saved = await saveProposal({ ...saved, backgroundMusic: url }, auth.currentUser);
       }
       if (voice) {
-        setSavingStage("Uploading your voice note…");
+        setProgress("Uploading your voice note…");
         const url = await uploadProposalVoice(voice, userId, saved.id);
         saved = await saveProposal({ ...saved, voiceRecordingUrl: url }, auth.currentUser);
       }
       if (video) {
-        setSavingStage("Uploading your video…");
+        setProgress("Uploading your video…");
         const url = await uploadProposalVideo(video, userId, saved.id);
         saved = await saveProposal({ ...saved, videoUrl: url }, auth.currentUser);
       }
       if (publish) {
-        setSavingStage("Publishing your link…");
-        const slug = saved.slug || slugify(saved.experienceType === "page" ? saved.title : `${saved.senderName}-for-${saved.recipientName}`) || slugify(saved.title) || "my-moment";
-        const result = await publishProposal(saved.id, slug) as { data: { slug: string } };
-        const destination = saved.experienceType === "apology" ? "/apologies" : saved.experienceType === "closure" ? "/breakup" : saved.experienceType === "page" ? "/pages" : "/dashboard";
+        setProgress("Publishing");
+        const result = await publishProposal(saved.id, "") as { data: { slug: string } };
+        const destination = saved.experienceType === "apology" ? "/apologies" : saved.experienceType === "closure" ? "/breakup" : saved.experienceType === "page" ? "/pages" : saved.experienceType === "birthday" ? "/birthdays" : "/dashboard";
         navigate(destination, { state: { notice: `Your experience is live at /p/${result.data.slug}` } });
       } else {
-        const destination = saved.experienceType === "apology" ? "/apologies" : saved.experienceType === "closure" ? "/breakup" : saved.experienceType === "page" ? "/pages" : "/dashboard";
+        const destination = saved.experienceType === "apology" ? "/apologies" : saved.experienceType === "closure" ? "/breakup" : saved.experienceType === "page" ? "/pages" : saved.experienceType === "birthday" ? "/birthdays" : "/dashboard";
         navigate(destination, { state: { notice: "Your draft is saved." } });
       }
     } catch (reason) {
@@ -128,8 +247,28 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const onMusic = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!/^audio\/(mpeg|mp4|wav|x-wav|ogg)$/.test(file.type) || file.size > 15 * 1024 * 1024) { setError("Choose an MP3, M4A, WAV or OGG audio file under 15 MB."); return; }
-    setMusic(file); setError("");
+    if (!/^audio\/(mpeg|mp4|wav|x-wav|ogg)$/.test(file.type) || file.size > 15 * 1024 * 1024) {
+      setError("Choose an MP3, M4A, WAV or OGG audio file under 15 MB.");
+      event.currentTarget.value = "";
+      return;
+    }
+    setMusic(file);
+    setMusicLinkInput("");
+    setMusicLinkError("");
+    commitProposal({ ...proposal, backgroundMusic: "", backgroundMusicUrl: "", updatedAt: Date.now() });
+    event.currentTarget.value = "";
+    setError("");
+  };
+  const onMusicLinkChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    setMusicLinkInput(value);
+    const linkError = validateMusicLink(value);
+    setMusicLinkError(linkError);
+    if (!linkError) {
+      setMusic(null);
+      commitProposal({ ...proposal, backgroundMusic: "", backgroundMusicUrl: value.trim(), updatedAt: Date.now() });
+    }
+    setError("");
   };
   const onVideo = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -145,9 +284,9 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     setError("");
   };
 
-  if (loading) return <div className="center-loading"><LoaderCircle className="spin" /> Preparing your proposal…</div>;
+  if (loading) return <div className="center-loading"><LoaderCircle className="spin" /> Preparing your experience…</div>;
   const next = () => {
-    if (step === 0 && (!proposal.recipientName.trim() || !proposal.senderName.trim() || !proposal.title.trim())) { setError(isPage ? "Add your name and a title for this page." : "Add a proposal title and both names to continue."); return; }
+    if (step === 0 && (!proposal.recipientName.trim() || !proposal.senderName.trim() || !proposal.title.trim())) { setError(isPage ? "Add your name and a title for this page." : "Add a title and both names to continue."); return; }
     if (step === 0 && isRomance && proposal.relationshipType === "Something else…" && !proposal.proposalQuestion.trim()) { setError("Write the question you want to ask."); return; }
     if (step === 1 && isPage && (!proposal.pageHeading?.trim() || !proposal.pageBody?.trim())) { setError("Add a heading and some page text to continue."); return; }
     if (step === 1 && !isPage && !proposal.proposalQuestion.trim()) { setError("Add the question you want to ask."); return; }
@@ -159,39 +298,41 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     <div className="wizard-page">
       <div className="wizard-top"><button className="text-back" onClick={() => navigate(returnTo)}><ArrowLeft size={17} /> Back to experiences</button></div>
       <div className="wizard-shell">
-        <header className="wizard-heading"><h1>{isPage ? "Make a page of your own." : isApology ? "Make it heartfelt." : isRomance ? "Make it personal." : "Say it with care."}</h1>{!isRomance && <p>{isPage ? "A photo, a headline, and whatever you want to say." : isApology ? "A sincere message, in your own words." : "A thoughtful way to share what’s on your heart."}</p>}</header>
+        <header className="wizard-heading"><h1>{isPage ? "Make a page of your own." : isApology ? "Make it heartfelt." : isRomance ? "Make it personal." : isBirthday ? "Make their birthday special." : "Say it with care."}</h1>{!isRomance && <p>{isPage ? "A photo, a headline, and whatever you want to say." : isApology ? "A sincere message, in your own words." : isBirthday ? "A bright, personal celebration in your own words." : "A thoughtful way to share what’s on your heart."}</p>}</header>
         <div className="step-track" aria-label={`Step ${step + 1} of ${steps.length}`}>
           {steps.map((label, index) => <button key={label} onClick={() => index < step && setStep(index)} className={`step-dot ${index === step ? "active" : ""} ${index < step ? "complete" : ""}`} aria-current={index === step ? "step" : undefined}><span>{index < step ? <Check size={14} /> : index + 1}</span><small>{label}</small></button>)}
         </div>
         {error && <div className="inline-error" role="alert">{error}</div>}
         <section className="wizard-panel">
           {step === 0 && <>
-            <div className="section-lead"><h2>{isPage ? "Name this page." : isRomance ? "Who’s the question for?" : "Who is this for?"}</h2>{!isRomance && !isPage && <p>A personal message, sent with care.</p>}</div>
+            <div className="section-lead"><h2>{isPage ? "Name this page." : isRomance ? "Who’s the question for?" : isBirthday ? "Who are we celebrating?" : "Who is this for?"}</h2>{!isRomance && !isPage && <p>{isBirthday ? "Make their birthday feel personal." : "A personal message, sent with care."}</p>}</div>
             <div className="form-grid">
               {!isPage && <label>Recipient’s name<input name="recipientName" value={proposal.recipientName} onChange={setField} placeholder="e.g. Ama" maxLength={70} autoFocus /></label>}
               <label className={isPage ? "full-field" : ""}>Your name<input name="senderName" value={proposal.senderName} onChange={setField} placeholder="e.g. David" maxLength={70} /></label>
-              <label className="full-field">{isPage ? "Page title" : isRomance ? "Give this moment a name" : "Give this message a name"}<input name="title" value={proposal.title} onChange={setField} placeholder={isPage ? "e.g. A note for Maya" : isRomance ? "e.g. Our next chapter" : isApology ? "e.g. From my heart" : "e.g. A conversation we need"} maxLength={80} required /></label>
+              <label className="full-field">{isPage ? "Page title" : isRomance ? "Give this moment a name" : isBirthday ? "Give this birthday moment a name" : "Give this message a name"}<input name="title" value={proposal.title} onChange={setField} placeholder={isPage ? "e.g. A note for Maya" : isRomance ? "A Special Moment I've been waiting for" : isBirthday ? "e.g. A day to celebrate you" : isApology ? "e.g. From my heart" : "e.g. A conversation we need"} maxLength={80} required /></label>
               {isRomance && <label className="full-field">What are you asking?<select name="relationshipType" value={proposal.relationshipType} onChange={(event) => {
-                setField(event);
-                if (event.target.value !== "Something else…") set("proposalQuestion", event.target.value);
+                const value = event.target.value;
+                if (value === "Something else…") {
+                  commitProposal({ ...proposal, relationshipType: value, updatedAt: Date.now() });
+                  return;
+                }
+                commitProposal({ ...proposal, relationshipType: value, proposalQuestion: value, updatedAt: Date.now() });
               }}><option>Will you be my girlfriend?</option><option>Will you be my boyfriend?</option><option>Will you marry me?</option><option>Will you go on a date with me?</option><option>Will you be my Valentine?</option><option>Something else…</option></select></label>}
               {isRomance && proposal.relationshipType === "Something else…" && <label className="full-field">Write your question<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} placeholder="What would you like to ask?" required /></label>}
             </div>
           </>}
           {step === 1 && <>
-            <div className="section-lead"><h2>{isPage ? "Write your page." : isRomance ? "Find the words." : isApology ? "Say you’re sorry." : "Share what’s true."}</h2></div>
+            <div className="section-lead"><h2>{isPage ? "Write your page." : isRomance ? "Find the words." : isApology ? "Say you’re sorry." : isBirthday ? "Write them a birthday wish." : "Share what’s true."}</h2></div>
             <div className="form-grid">
               {isPage ? <>
                 <label className="full-field">Header text<input name="pageHeading" value={proposal.pageHeading || ""} onChange={setField} maxLength={100} placeholder="A little note for you" /></label>
                 <label className="full-field">Page text<textarea name="pageBody" value={proposal.pageBody || ""} onChange={setField} rows={9} maxLength={6000} placeholder="Write your message here..." /></label>
               </> : isRomance ? <>
-                <label className="full-field">A little hello<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={2} maxLength={240} placeholder="There’s something I’ve been wanting to ask you." /></label>
+                <label className="full-field">Love Notes<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={4} maxLength={6000} /></label>
                 <label className="full-field">{proposal.relationshipType === "Something else…" ? "Your question" : "The big question"}<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
                 <label>Yes button<input name="yesButtonText" value={proposal.yesButtonText} onChange={setField} maxLength={50} /></label>
-                <label>No button<input name="noButtonText" value={proposal.noButtonText} onChange={setField} maxLength={50} /></label>
                 <label>Celebration headline<input name="congratulatoryHeading" value={proposal.congratulatoryHeading} onChange={setField} maxLength={70} /></label>
                 <label>Your sign-off<input name="signature" value={proposal.signature} onChange={setField} maxLength={70} /></label>
-                <label className="full-field">The message after “yes”<textarea name="congratulatoryMessage" value={proposal.congratulatoryMessage} onChange={setField} rows={3} maxLength={400} /></label>
               </> : <>
                 <label className="full-field">{isApology ? "Opening line" : "Your opening"}<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
                 <label className="full-field">Your message<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={5} maxLength={240} /></label>
@@ -201,6 +342,81 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
             </div>
           </>}
           {step === 2 && <>
+            <section className="redesign-studio" aria-labelledby="redesign-title">
+              <div className="section-lead"><h2 id="redesign-title">Make it yours</h2><p>{isRomance ? "Personalize your proposal and keep your own words." : isBirthday ? "Personalize this birthday moment and keep your own words." : "Choose an occasion, shape the look, and keep your own words."}</p></div>
+              <div className="studio-history-actions"><button type="button" className="button-secondary" onClick={undo} disabled={!history.current.length}>Undo</button><button type="button" className="button-secondary" onClick={redo} disabled={!redoHistory.current.length}>Redo</button><button type="button" className="button-secondary" onClick={() => {
+                if (!window.confirm("Reset the words and design to the selected occasion’s starting text? Your photos and names will stay.")) return;
+                const defaults = emptyProposal(userId, proposal.experienceType || experienceType);
+                commitProposal({ ...defaults, ...proposal, title: isRomance ? defaults.title : proposal.title, proposalQuestion: defaults.proposalQuestion, introductionMessage: defaults.introductionMessage, description: defaults.description, signature: defaults.signature, congratulatoryHeading: defaults.congratulatoryHeading, congratulatoryMessage: defaults.congratulatoryMessage, responseButtons: defaults.responseButtons, design: defaults.design, updatedAt: Date.now() });
+              }}>Reset words and design</button><span className="visually-hidden" aria-live="polite">Edit history {historyVersion}</span></div>
+              {!isRomance && <div className="studio-control-grid">
+                <label>Occasion
+                  <select value={proposal.experienceType || experienceType} onChange={(event) => switchOccasion(event.target.value as ExperienceType)}>
+                    <option value="romance">Proposal 💍</option><option value="apology">Apology 🤍</option><option value="birthday">Birthday 🎂</option><option value="closure">Breakup 🍂</option>
+                  </select>
+                </label>
+                <label>Template
+                    <select value={proposal.templateId || "pressed-petals"} onChange={(event) => switchTemplate(event.target.value as ShareTemplateId)}>
+                      <option value="premiere-night">Premiere Night 🎬🌹</option><option value="pressed-petals">Pressed Petals 💌🌸</option><option value="garden-walk">Garden Walk 🌷🦋</option>
+                    </select>
+                </label>
+              </div>}
+              {isRomance && <section className="proposal-flower-controls" aria-label="Flower decorations">
+                <p>Choose a flower, then drag it around the letter in the live preview. You can also focus a flower and use the arrow keys.</p>
+                <div className="proposal-flower-options">{proposalFlowerOptions.map((flower) => <button key={flower.id} type="button" onClick={() => {
+                  const decorations = proposal.design?.floralDecorations || [];
+                  const nextFlower = { id: crypto.randomUUID(), flower: flower.id, x: 42 + (decorations.length % 3) * 8, y: 35 + (decorations.length % 4) * 8 };
+                  setDesign("floralDecorations", [...decorations, nextFlower]);
+                }}><span className={`proposal-flower-swatch is-${flower.id}`} aria-hidden="true">{flower.id === "rose-2" ? "🌹" : flower.id === "pink-3" ? "🌸" : flower.id === "flower-1" ? "🌼" : "✿"}</span><span>{flower.label}</span></button>)}</div>
+                {!!proposal.design?.floralDecorations?.length && <div className="proposal-flower-list" aria-label="Added flowers">
+                  {proposal.design.floralDecorations.map((decoration) => {
+                    const flower = proposalFlowerOptions.find((option) => option.id === decoration.flower);
+                    return flower && <span key={decoration.id}>{flower.label}<button type="button" onClick={() => setDesign("floralDecorations", (proposal.design?.floralDecorations || []).filter((item) => item.id !== decoration.id))}>Remove</button></span>;
+                  })}
+                </div>}
+              </section>}
+              {!isRomance && <>
+              <p className="studio-label">Colour palette</p>
+              <div className="studio-palettes">{[
+                ["Rose Garden", "#FBF5EC", "#E9B7BD"], ["Midnight", "#1B0F1A", "#E8829B"], ["Sage", "#F5F4ED", "#8FA68A"],
+                ["Lavender", "#FFFDF8", "#B9A7D6"], ["Sunset", "#FFF5EA", "#F4B99A"],
+              ].map(([name, background, accent]) => <button key={name} type="button" className={`studio-palette${proposal.design?.palette === name ? " selected" : ""}`} onClick={() => commitProposal({ ...proposal, design: { ...proposal.design!, palette: name as NonNullable<Proposal["design"]>["palette"], background, accent, text: name === "Midnight" ? "#F3DDB3" : "#3B2F33" } })}><span style={{ background, borderColor: accent }} /><span>{name}</span></button>)}</div>
+              <div className="studio-control-grid studio-colour-inputs">
+                <label>Background colour<input type="color" value={proposal.design?.background || "#FBF5EC"} onChange={(event) => commitProposal({ ...proposal, design: { ...proposal.design!, palette: "Custom", background: event.target.value } })} /></label>
+                <label>Accent colour<input type="color" value={proposal.design?.accent || "#E9B7BD"} onChange={(event) => commitProposal({ ...proposal, design: { ...proposal.design!, palette: "Custom", accent: event.target.value } })} /></label>
+                <label>Text colour<input type="color" value={proposal.design?.text || "#3B2F33"} onChange={(event) => commitProposal({ ...proposal, design: { ...proposal.design!, palette: "Custom", text: event.target.value } })} /></label>
+              </div>
+              <div className="studio-control-grid">
+                <label>Heading and body fonts
+                  <select value={proposal.design?.headingFont || "Cormorant Garamond"} onChange={(event) => {
+                    const headingFont = event.target.value as NonNullable<Proposal["design"]>["headingFont"];
+                    commitProposal({ ...proposal, design: { ...proposal.design!, headingFont, bodyFont: headingFont === "Cormorant Garamond" || headingFont === "Playfair Display" ? "Nunito" : "Inter" } });
+                  }}>
+                    <option value="DM Serif Display">DM Serif Display + Inter</option><option value="Cormorant Garamond">Cormorant Garamond + Nunito</option><option value="Playfair Display">Playfair Display + Nunito</option>
+                  </select>
+                </label>
+                <label>Decoration
+                  <select value={proposal.design?.decoration || "roses"} onChange={(event) => setDesign("decoration", event.target.value as NonNullable<Proposal["design"]>["decoration"])}>
+                    <option value="petals">Petals</option><option value="roses">Roses</option><option value="leaves">Leaves</option><option value="butterflies">Butterflies</option><option value="none">None</option>
+                  </select>
+                </label>
+                <label>Decoration amount<input type="range" min="0" max="24" value={proposal.design?.decorationCount || 0} onChange={(event) => setDesign("decorationCount", Number(event.target.value))} /></label>
+              </div>
+              <p className={`studio-contrast${textContrast < 4.5 ? " needs-attention" : " passes"}`} role="status">{textContrast < 4.5 ? `These colours may be difficult to read (${textContrast.toFixed(1)}:1 contrast). Choose a higher-contrast text or background colour.` : `Text contrast is ${textContrast.toFixed(1)}:1, which meets the 4.5:1 readability guideline.`}</p>
+              <div className="studio-layout-controls"><strong>Sections</strong>{(proposal.design?.sections || ["episodes", "favourites", "message"]).map((section, index, sections) => <div key={section}><label><input type="checkbox" checked={!(proposal.design?.hiddenSections || []).includes(section)} onChange={(event) => setDesign("hiddenSections", event.target.checked ? (proposal.design?.hiddenSections || []).filter((item) => item !== section) : [...(proposal.design?.hiddenSections || []), section])} /> Show {section === "favourites" ? "favourite moments" : section}</label><span><button type="button" disabled={index === 0} onClick={() => setDesign("sections", sections.map((item, itemIndex) => itemIndex === index - 1 ? section : itemIndex === index ? sections[index - 1] : item))}>Move up</button><button type="button" disabled={index === sections.length - 1} onClick={() => setDesign("sections", sections.map((item, itemIndex) => itemIndex === index + 1 ? section : itemIndex === index ? sections[index + 1] : item))}>Move down</button></span></div>)}</div>
+              </>}
+              <div className="studio-copy-fields">
+                <label>Title<input value={proposal.title} onChange={(event) => commitProposal({ ...proposal, title: event.target.value, updatedAt: Date.now() })} maxLength={80} /></label>
+                <label>Main message<textarea value={proposal.introductionMessage} onChange={(event) => set("introductionMessage", event.target.value)} rows={5} maxLength={6000} /></label>
+                <label>Your signature<input value={proposal.signature} onChange={(event) => set("signature", event.target.value)} maxLength={70} /></label>
+              </div>
+              {isBirthday && <label className="studio-toggle"><input type="checkbox" checked={proposal.birthdayCandles !== false} onChange={(event) => set("birthdayCandles", event.target.checked)} /> Add candles they can tap to blow out</label>}
+              <details className="studio-live-preview" open>
+                <summary>Live preview</summary>
+                <div className="studio-preview-devices"><button type="button" className={device === "mobile" ? "selected" : ""} onClick={() => setDevice("mobile")}>Phone</button><button type="button" className={device === "desktop" ? "selected" : ""} onClick={() => setDevice("desktop")}>Desktop</button></div>
+                <div className={`studio-preview-frame ${device}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, videoUrl: videoPreviewUrl || proposal.videoUrl }} preview onFlowerDecorationsChange={(floralDecorations) => setDesign("floralDecorations", floralDecorations)} /></div>
+              </details>
+            </section>
             <div className="section-lead"><h2>{isPage ? "Choose the cover photo." : "A little piece of you."}</h2><p>{isPage ? "It will fade softly into the page below." : isApology ? "Add a voice note or a favorite memory." : isRomance ? "Add a favorite photo, voice note, or song." : "Add a voice note if you’d like."}</p></div>
             {(isRomance || isPage) && <><label className="upload-panel"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} /><span className="upload-icon"><ImagePlus size={22} /></span><strong>{fileLabel}</strong><small>JPEG, PNG or WebP · up to 8 MB · optimized when uploaded</small></label>
             {(photoUrl || proposal.backgroundImage) && <div className="upload-preview"><img src={photoUrl || proposal.backgroundImage} alt="Selected image preview" /><button className="button-text" onClick={() => { setPhoto(null); setPhotoUrl(""); set("backgroundImage", ""); }}>Remove photo</button></div>}</>}
@@ -210,21 +426,38 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
               onRemove={() => { setVoice(null); set("voiceRecordingUrl", ""); }}
               onError={setError}
             />}
-            {!isPage && <><label className="music-upload video-upload"><Video size={19} /><span><strong>{video?.name || (proposal.videoUrl ? "Your video is ready" : "Add a video, if you’d like")}</strong><small>MP4, WebM or MOV · up to 50 MB</small></span><input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={onVideo} /></label>
+            {!isPage && <><section className="media-upload-card video-upload-card" aria-labelledby="video-upload-title">
+              <div className="media-upload-heading"><span className="media-upload-icon"><Video size={19} /></span><div><h3 id="video-upload-title">Add a little video</h3><p>A moving memory makes the moment even more personal.</p></div></div>
+              <label className="media-upload-button"><input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={onVideo} /><Upload size={16} />{video?.name || (proposal.videoUrl ? "Replace video" : "Choose a video")}</label>
+              <p className="media-upload-hint">MP4, WebM or MOV · up to 50 MB</p>
+            </section>
             {(videoPreviewUrl || proposal.videoUrl) && <div className="upload-preview media-preview"><video controls preload="metadata" src={videoPreviewUrl || proposal.videoUrl}>Video playback is not supported in this browser.</video><button type="button" className="button-text" onClick={() => { if (videoPreviewUrl.startsWith("blob:")) URL.revokeObjectURL(videoPreviewUrl); setVideo(null); setVideoPreviewUrl(""); set("videoUrl", ""); }}>Remove video</button></div>}</>}
-            {isRomance && <><label className="music-upload"><Music2 size={19} /><span><strong>{music?.name || (proposal.backgroundMusic ? "Your music is ready" : "Add a song, if you’d like")}</strong><small>MP3, M4A, WAV or OGG · up to 15 MB · starts on open when allowed</small></span><input type="file" accept="audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg" onChange={onMusic} /></label>
-            {(music || proposal.backgroundMusic) && <button className="button-text music-remove" onClick={() => { setMusic(null); set("backgroundMusic", ""); }}>Remove selected music</button>}</>}
+            {isRomance && <section className="media-upload-card soundtrack-card" aria-labelledby="soundtrack-title">
+              <div className="media-upload-heading"><span className="media-upload-icon soundtrack-icon"><Music2 size={19} /></span><div><h3 id="soundtrack-title">Add a soundtrack</h3><p>Pick a song that says what words can’t.</p></div></div>
+              <label className="music-link-label" htmlFor="music-link">Paste a Spotify, Audiomack, or Apple Music link</label>
+              <div className={`music-link-input${musicLinkError ? " has-error" : ""}`}>
+                <Link2 size={17} aria-hidden="true" />
+                <input id="music-link" type="url" inputMode="url" value={musicLinkInput} onChange={onMusicLinkChange} placeholder="https://open.spotify.com/track/…" aria-describedby={musicLinkError ? "music-link-error" : "music-link-hint"} aria-invalid={Boolean(musicLinkError)} />
+              </div>
+              {musicLinkError
+                ? <p className="music-link-error" id="music-link-error" role="alert">{musicLinkError}</p>
+                : <p className="media-upload-hint" id="music-link-hint">Spotify · Audiomack · Apple Music. They can press play in the player.</p>}
+              <div className="upload-divider"><span>OR UPLOAD A SONG</span></div>
+              <label className="media-upload-button"><input type="file" accept="audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg" onChange={onMusic} /><Upload size={16} />{music?.name || (proposal.backgroundMusic ? "Replace uploaded song" : "Choose an audio file")}</label>
+              <p className="media-upload-hint">{music || proposal.backgroundMusic ? "Your uploaded song is ready." : "MP3, M4A, WAV or OGG · up to 15 MB"}</p>
+              {(music || proposal.backgroundMusic) && <button type="button" className="button-text music-remove" onClick={() => { setMusic(null); set("backgroundMusic", ""); }}>Remove uploaded song</button>}
+            </section>}
           </>}
           {step === previewStep && <>
             <div className="section-lead"><h2>{isPage ? "Your page is ready." : "Ready for their moment?"}</h2><p>This is what they’ll see when they open your link.</p></div>
-            <div className="preview-toolbar"><div className="device-toggle"><button className={device === "mobile" ? "selected" : ""} onClick={() => setDevice("mobile")}><Smartphone size={15} /> Mobile</button><button className={device === "desktop" ? "selected" : ""} onClick={() => setDevice("desktop")}><Monitor size={15} /> Desktop</button></div><label className="slug-input"><span>your-link</span><input value={proposal.slug || slugify(isPage ? proposal.title : `${proposal.senderName}-for-${proposal.recipientName}`)} onChange={(event) => set("slug", slugify(event.target.value))} placeholder="your-special-moment" maxLength={60} /></label></div>
+            <div className="preview-toolbar"><div className="device-toggle"><button className={device === "mobile" ? "selected" : ""} onClick={() => setDevice("mobile")}><Smartphone size={15} /> Mobile</button><button className={device === "desktop" ? "selected" : ""} onClick={() => setDevice("desktop")}><Monitor size={15} /> Desktop</button></div><p className="slug-input"><span>Private link</span> A random, unguessable link is created when you publish.</p></div>
             <div className={`preview-frame ${device}${isPage ? " page-preview-frame" : ""}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, videoUrl: videoPreviewUrl || proposal.videoUrl }} preview /></div>
             <p className="preview-private"><Check size={15} /> Private until you share your link.</p>
           </>}
         </section>
         <footer className="wizard-actions">
           <button className="button-quiet" onClick={() => step === 0 ? navigate(returnTo) : setStep(step - 1)}><ArrowLeft size={16} /> {step === 0 ? "Cancel" : "Back"}</button>
-          {step === previewStep ? <div className="action-group"><button className="button-secondary" disabled={saving} onClick={() => save(false)}>{saving && <LoaderCircle className="spin" size={16} />} Save draft</button><button className="button-primary" disabled={saving} onClick={() => save(true)}>{saving ? <LoaderCircle className="spin" size={16} /> : null}{saving ? savingStage : `Publish ${isPage ? "page" : isRomance ? "proposal" : isApology ? "apology" : "breakup note"}`} {!saving && <ArrowRight size={16} />}</button></div> : <button className="button-primary" onClick={next}>Continue <ArrowRight size={16} /></button>}
+          {step === previewStep ? <div className="action-group"><button className="button-secondary" disabled={saving} onClick={() => save(false)}>{saving && <LoaderCircle className="spin" size={16} />} Save draft</button><button className="button-primary" disabled={saving} onClick={() => save(true)}>{saving ? <LoaderCircle className="spin" size={16} /> : null}{saving ? savingStage : `Publish ${isPage ? "page" : isRomance ? "proposal" : isApology ? "apology" : isBirthday ? "birthday moment" : "breakup note"}`} {!saving && <ArrowRight size={16} />}</button></div> : <button className="button-primary" onClick={next}>Continue <ArrowRight size={16} /></button>}
         </footer>
       </div>
     </div>

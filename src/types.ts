@@ -1,4 +1,5 @@
 export type TemplateId = "deep-darkness" | "photo-memories" | "award-ceremony";
+export type ShareTemplateId = "premiere-night" | "pressed-petals" | "garden-walk";
 type LegacyThemeId =
   | "classic" | "garden" | "midnight" | "minimal" | "sunset" | "champagne"
   | "premiere" | "favourite-track" | "movie-poster" | "golden-ticket" | "breaking-news"
@@ -6,8 +7,35 @@ type LegacyThemeId =
   | "special-email" | "achievement" | "player-two" | "big-question" | "unlock-me"
   | "pick-a-card" | "your-future" | "passport" | "boarding-pass";
 export type ThemeId = TemplateId | LegacyThemeId;
-export type ExperienceType = "romance" | "apology" | "closure" | "page";
+export type ExperienceType = "romance" | "apology" | "birthday" | "closure" | "page";
 export type SuspenseMode = "quick" | "three-step";
+export type MemoryStop = {
+  id: string;
+  title: string;
+  date: string;
+  description: string;
+  photoUrl: string;
+};
+export type ResponseButton = { id: string; label: string };
+export type FloralDecoration = {
+  id: string;
+  flower: "rose-2" | "pink-3" | "flower-1" | "blue-flower";
+  x: number;
+  y: number;
+};
+export type ShareDesign = {
+  palette: "Rose Garden" | "Midnight" | "Sage" | "Lavender" | "Sunset" | "Custom";
+  background: string;
+  accent: string;
+  text: string;
+  headingFont: string;
+  bodyFont: string;
+  decoration: "petals" | "roses" | "leaves" | "butterflies" | "none";
+  decorationCount: number;
+  sections: string[];
+  hiddenSections: string[];
+  floralDecorations?: FloralDecoration[];
+};
 export type TemplateDefinition = {
   id: TemplateId;
   name: string;
@@ -21,6 +49,16 @@ export type Proposal = {
   id: string;
   ownerId: string;
   experienceType?: ExperienceType;
+  templateId?: ShareTemplateId;
+  description?: string;
+  memories?: MemoryStop[];
+  responseButtons?: ResponseButton[];
+  design?: ShareDesign;
+  photoAlt?: string;
+  photoFocusX?: number;
+  photoFocusY?: number;
+  mediaUrls?: string[];
+  birthdayCandles?: boolean;
   suspenseMode?: SuspenseMode;
   title: string;
   recipientName: string;
@@ -44,6 +82,7 @@ export type Proposal = {
   backgroundImage?: string;
   coupleImage?: string;
   backgroundMusic?: string;
+  backgroundMusicUrl?: string;
   voiceRecordingUrl?: string;
   videoUrl?: string;
   settings: {
@@ -73,28 +112,72 @@ export const emptyProposal = (ownerId = "", experienceType: ExperienceType = "ro
   const isRomance = experienceType === "romance";
   const isApology = experienceType === "apology";
   const isClosure = experienceType === "closure";
+  const isBirthday = experienceType === "birthday";
   const isPage = experienceType === "page";
-  const proposalQuestion = isApology ? "Can we talk?" : isClosure ? "I think we should go our separate ways." : "Will you be my girlfriend?";
+  const proposalQuestion = isApology
+    ? "I owe you an apology"
+    : isClosure
+      ? "Something I need to tell you"
+      : isBirthday
+        ? "Happy birthday, {name}!"
+        : "Will you be my girlfriend?";
+  const defaultMessage = isRomance
+    ? "You are Beautiful inside and out. Your heart, your mind and your gentle spirit amaze me constantly, and i fall more in love with you each day."
+    : isApology
+    ? "{name}, I’m sorry. I hurt you, and I’m not going to explain it away. I want to do better, and I’ll listen whenever you’re ready. 🌿"
+    : isClosure
+      ? "{name}, I’ve thought about this carefully. I can’t continue our relationship. I’m grateful for what we shared, and I wish you real peace. 🤍"
+      : isBirthday
+        ? "The world got a little brighter the day you arrived. I hope this year is as kind to you as you are to everyone else. 🎉🌷"
+        : "Every ordinary day became my favourite once you were in it. I want all the rest of them with you. Will you marry me? 💍🌹";
   return {
-    id: "", ownerId, experienceType, suspenseMode: "quick", title: "", recipientName: isPage ? "you" : "", senderName: "",
-    relationshipType: isApology ? "Apology" : isClosure ? "Breakup" : isPage ? "Page" : proposalQuestion,
+    id: "", ownerId, experienceType, templateId: isPage ? undefined : "premiere-night", suspenseMode: "quick",
+    title: isRomance ? "A Special Moment I've been waiting for" : "",
+    recipientName: isPage ? "you" : "", senderName: "",
+    description: isBirthday ? "A little celebration made just for you." : "",
+    memories: [], mediaUrls: [], photoAlt: "",
+    responseButtons: isApology
+      ? [{ id: "hear-you", label: "I forgive you 🤍" }, { id: "talk", label: "Let’s talk ☕" }, { id: "need-time", label: "I need time" }]
+      : isClosure
+        ? [{ id: "acknowledge", label: "I’ve read this" }, { id: "talk", label: "Send a reply" }]
+        : isBirthday
+          ? [{ id: "thank-you", label: "Thank you 🥰" }, { id: "send-note", label: "Send a note 💌" }]
+          : [{ id: "yes", label: "Yes! 💖" }, { id: "talk", label: "Let’s talk 🤍" }, { id: "not-now", label: "Not right now" }],
+    birthdayCandles: isBirthday,
+    design: {
+      palette: isClosure ? "Sage" : "Midnight",
+      background: isClosure ? "#F3F0EA" : "#1B0F1A",
+      accent: isClosure ? "#8FA68A" : "#E8829B",
+      text: isClosure ? "#3B2F33" : "#F3DDB3",
+      headingFont: isClosure ? "Playfair Display" : "DM Serif Display",
+      bodyFont: "Inter",
+      decoration: isClosure ? "leaves" : "roses",
+      decorationCount: isClosure ? 4 : 8,
+      sections: ["episodes", "favourites", "message"],
+      hiddenSections: [],
+    },
+    relationshipType: isApology ? "Apology" : isClosure ? "Breakup" : isBirthday ? "Birthday" : isPage ? "Page" : proposalQuestion,
     proposalQuestion: isPage ? "A page, just for you." : proposalQuestion,
     introductionMessage: isApology
-      ? "I’ve been thinking about what happened, and I want to say this sincerely."
+      ? defaultMessage
       : isClosure
-        ? "I want to be honest with you and share this with care."
-        : "There’s something I’ve been wanting to ask you.",
+        ? defaultMessage
+        : isBirthday
+          ? defaultMessage
+          : isPage
+            ? ""
+            : defaultMessage,
     pageHeading: isPage ? "A little note for you" : "",
     pageBody: "",
-    yesButtonText: isApology ? "I hear you" : isClosure ? "I understand" : "Yes, absolutely!",
-    noButtonText: isApology ? "I need time" : isClosure ? "I’d like to talk" : "Not right now",
-    congratulatoryHeading: isApology ? "Thank you for hearing me." : isClosure ? "Thank you for reading." : "Yaaay!",
-    congratulatoryMessage: isApology ? "I understand that trust takes time. I’m here when you’re ready." : isClosure ? "Thank you for the memories we shared. I wish you well." : "You’ve just made me the happiest person. I can’t wait for all the beautiful memories ahead.",
+    yesButtonText: isApology ? "I forgive you 🤍" : isClosure ? "I’ve read this" : isBirthday ? "Thank you 🥰" : "Yes! 💖",
+    noButtonText: isApology ? "I need time" : isClosure ? "Send a reply" : isBirthday ? "Send a note 💌" : "Not right now",
+    congratulatoryHeading: isApology ? "Thank you for hearing me." : isClosure ? "Thank you for reading." : isBirthday ? "I hope your day feels special." : "Yaaay!",
+    congratulatoryMessage: isApology ? "I understand that trust takes time. I’m here when you’re ready." : isClosure ? "Thank you for the memories we shared. I wish you well." : isBirthday ? "Thank you for sharing a little piece of your day." : "You’ve just made me the happiest person. I can’t wait for all the beautiful memories ahead.",
     signature: isApology || isClosure ? "With sincerity," : "With all my love,", themeId: isRomance ? "deep-darkness" : "photo-memories", slug: "",
     status: "draft", createdAt: Date.now(), updatedAt: Date.now(),
     settings: {
-      movingNo: !isApology && !isClosure,
-      playfulMessages: !isApology && !isClosure,
+      movingNo: false,
+      playfulMessages: false,
       confetti: !isApology && !isClosure,
       floatingHearts: !isApology && !isClosure,
       musicAfterYes: false,

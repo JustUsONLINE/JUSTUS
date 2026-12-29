@@ -19,8 +19,6 @@ import QRCodeDialog from "./QRCodeDialog";
 const ProposalExperience = lazy(() => import("./ProposalExperience"));
 const Wizard = lazy(() => import("./Wizard"));
 
-const slugify = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 8).join("-").slice(0, 60);
-
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -37,11 +35,13 @@ export default function App() {
     <Route path="/dashboard" element={user ? <Dashboard user={user} /> : <Navigate to="/login" replace />} />
     <Route path="/proposals" element={user ? <Dashboard user={user} active="My experiences" /> : <Navigate to="/login" replace />} />
     <Route path="/apologies" element={user ? <Dashboard user={user} active="Apologies" experienceFilter="apology" /> : <Navigate to="/login" replace />} />
+    <Route path="/birthdays" element={user ? <Dashboard user={user} active="Birthdays" experienceFilter="birthday" /> : <Navigate to="/login" replace />} />
     <Route path="/breakup" element={user ? <Dashboard user={user} active="Breakup" experienceFilter="closure" /> : <Navigate to="/login" replace />} />
     <Route path="/pages" element={user ? <Dashboard user={user} active="Pages" experienceFilter="page" /> : <Navigate to="/login" replace />} />
     <Route path="/templates" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/templates/:themeId" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/apologies/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="apology" /> : <Navigate to="/login" replace />} />
+    <Route path="/birthday/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="birthday" /> : <Navigate to="/login" replace />} />
     <Route path="/breakup/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="closure" /> : <Navigate to="/login" replace />} />
     <Route path="/pages/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="page" /> : <Navigate to="/login" replace />} />
     <Route path="/proposals/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="romance" /> : <Navigate to="/login" replace />} />
@@ -195,6 +195,7 @@ function Dashboard({ user, active = "Overview", experienceFilter }: { user: User
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "draft" | "published">("all");
   const [stats, setStats] = useState({ views: 0, responses: 0 });
+  const [recentResponses, setRecentResponses] = useState<{ proposalId: string; proposalTitle: string; responseType: string; createdAt: number }[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [qrProposal, setQrProposal] = useState<Proposal | null>(null);
@@ -206,12 +207,16 @@ function Dashboard({ user, active = "Overview", experienceFilter }: { user: User
       setProposals(all);
       const values = await Promise.all(all.map((proposal) => fetchAnalytics(proposal.id)));
       setStats(values.reduce((sum, item) => ({ views: sum.views + Number(item.totalViews || 0), responses: sum.responses + Number(item.totalResponses ?? item.yesResponses ?? 0) }), { views: 0, responses: 0 }));
+      setRecentResponses(values.flatMap((item, index) => item.responses.map((response) => ({
+        ...response,
+        proposalTitle: all[index]?.title || all[index]?.recipientName || "Personal moment",
+      }))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 8));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load your proposals."); }
     finally { setLoading(false); }
   };
   useEffect(() => { void reload(); const state = location.state as { notice?: string } | null; if (state?.notice) { setNotice(state.notice); window.history.replaceState({}, ""); } }, [user.uid]);
   const filtered = useMemo(() => proposals.filter((proposal) => (!experienceFilter || (proposal.experienceType || "romance") === experienceFilter) && (filter === "all" || proposal.status === filter) && `${proposal.title} ${proposal.recipientName} ${proposal.senderName}`.toLowerCase().includes(search.toLowerCase())), [proposals, filter, search, experienceFilter]);
-  const sectionName = experienceFilter === "apology" ? "apologies" : experienceFilter === "closure" ? "breakup notes" : experienceFilter === "page" ? "pages" : "experiences";
+  const sectionName = experienceFilter === "apology" ? "apologies" : experienceFilter === "birthday" ? "birthday moments" : experienceFilter === "closure" ? "breakup notes" : experienceFilter === "page" ? "pages" : "experiences";
   const linkFor = (slug: string) => `${window.location.origin}/p/${slug}`;
   const copyLink = async (slug: string) => {
     const url = linkFor(slug);
@@ -233,8 +238,7 @@ function Dashboard({ user, active = "Overview", experienceFilter }: { user: User
     try {
       if (proposal.status === "published") { await unpublishProposal(proposal.id); setNotice("Your link is now private."); }
       else {
-        const slug = proposal.slug || slugify(proposal.experienceType === "page" ? proposal.title : `${proposal.senderName}-for-${proposal.recipientName}`) || slugify(proposal.title) || "my-love-note";
-        const result = await publishProposal(proposal.id, slug) as { data: { slug: string } };
+        const result = await publishProposal(proposal.id, "") as { data: { slug: string } };
         setNotice(`Your proposal is live at /p/${result.data.slug}`);
       }
       await reload();
@@ -261,13 +265,29 @@ function Dashboard({ user, active = "Overview", experienceFilter }: { user: User
       <Stat icon={<Eye size={17} />} label="Visits" value={stats.views} />
       <Stat icon={<MessageCircleHeart size={17} />} label="Responses" value={stats.responses} />
     </div>
+    {recentResponses.length > 0 && <section className="dashboard-recent-responses"><h2>Recent recipient responses</h2><ul>{recentResponses.map((response) => <li key={`${response.proposalId}-${response.responseType}-${response.createdAt}`}><span><strong>{response.proposalTitle}</strong><small>{new Date(response.createdAt).toLocaleString()}</small></span><b>{responseLabel(response.responseType)}</b></li>)}</ul></section>}
     <div className="proposal-list-heading"><div><h2>{experienceFilter ? `Your ${sectionName}` : "Your experiences"}</h2></div><Link to="/analytics" className="text-link">View analytics <ArrowRight size={15} /></Link></div>
     <div className="list-tools"><label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a proposal…" aria-label="Search proposals" /></label><div className="filter-tabs">{(["all", "published", "draft"] as const).map((value) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{value === "all" ? "All" : value === "published" ? "Published" : "Drafts"}</button>)}</div></div>
-    {loading ? <div className="center-loading"><LoaderCircle className="spin" /> Loading experiences…</div> : filtered.length ? <div className="proposal-grid">{filtered.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} onShare={share} onCopy={copyLink} onWhatsApp={whatsapp} onQrCode={setQrProposal} onPublish={publish} onDuplicate={duplicate} onDelete={remove} />)}</div> : search.trim() || (!experienceFilter && proposals.length) ? <div className="empty-list"><Search size={20} /><h3>No matching experiences</h3></div> : <div className="empty-list"><span className="empty-heart"><Heart size={24} /></span><h3>{experienceFilter === "apology" ? "No apologies yet" : experienceFilter === "closure" ? "No breakup notes yet" : experienceFilter === "page" ? "Your first page is waiting." : "Your first story is waiting."}</h3><Link to={experienceFilter === "apology" ? "/apologies/new" : experienceFilter === "closure" ? "/breakup/new" : experienceFilter === "page" ? "/pages/new" : "/proposals/new"} className="button-primary">Create your first {experienceFilter === "page" ? "page" : "experience"} <ArrowRight size={16} /></Link></div>}
+    {loading ? <div className="center-loading"><LoaderCircle className="spin" /> Loading experiences…</div> : filtered.length ? <div className="proposal-grid">{filtered.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} onShare={share} onCopy={copyLink} onWhatsApp={whatsapp} onQrCode={setQrProposal} onPublish={publish} onDuplicate={duplicate} onDelete={remove} />)}</div> : search.trim() || (!experienceFilter && proposals.length) ? <div className="empty-list"><Search size={20} /><h3>No matching experiences</h3></div> : <div className="empty-list"><span className="empty-heart"><Heart size={24} /></span><h3>{experienceFilter === "apology" ? "No apologies yet" : experienceFilter === "birthday" ? "No birthday moments yet" : experienceFilter === "closure" ? "No breakup notes yet" : experienceFilter === "page" ? "Your first page is waiting." : "Your first story is waiting."}</h3><Link to={experienceFilter === "apology" ? "/apologies/new" : experienceFilter === "birthday" ? "/birthday/new" : experienceFilter === "closure" ? "/breakup/new" : experienceFilter === "page" ? "/pages/new" : "/proposals/new"} className="button-primary">Create your first {experienceFilter === "page" ? "page" : experienceFilter === "birthday" ? "birthday moment" : "experience"} <ArrowRight size={16} /></Link></div>}
   </div>{proposals.filter((proposal) => proposal.status === "published").map((proposal) => <ChatLauncher key={proposal.id} proposal={proposal} />)}{qrProposal && <QRCodeDialog proposal={qrProposal} url={linkFor(qrProposal.slug)} onClose={() => setQrProposal(null)} />}</DashboardShell>;
 }
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
   return <article className="stat-card"><span className="stat-icon">{icon}</span><div><small>{label}</small><strong>{value.toLocaleString()}</strong></div></article>;
+}
+function responseLabel(responseType: string) {
+  const labels: Record<string, string> = {
+    yes: "Yes",
+    no: "Not right now",
+    talk: "Let’s talk",
+    "not-now": "Not right now",
+    "hear-you": "I forgive you",
+    acknowledge: "I’ve read this",
+    "need-time": "I need time",
+    "no-contact": "Please don’t contact me",
+    "thank-you": "Thank you",
+    "send-note": "Send a note",
+  };
+  return labels[responseType] || "Response received";
 }
 function CreateExperienceMenu() {
   return <details className="create-experience-menu">
@@ -275,6 +295,7 @@ function CreateExperienceMenu() {
     <div className="create-experience-options">
       <Link to="/proposals/new">Proposal <ArrowUpRight size={14} /></Link>
       <Link to="/apologies/new">Apology <ArrowUpRight size={14} /></Link>
+      <Link to="/birthday/new">Birthday <ArrowUpRight size={14} /></Link>
       <Link to="/breakup/new">Breakup <ArrowUpRight size={14} /></Link>
       <Link to="/pages/new">Create a page <ArrowUpRight size={14} /></Link>
     </div>
@@ -321,6 +342,7 @@ function DashboardShell({ user, active, children }: { user: User; active: string
     { label: "My experiences", to: "/proposals", icon: <Heart size={17} /> },
     { label: "Proposal", to: "/proposals/new", icon: <Heart size={17} /> },
     { label: "Apologies", to: "/apologies", icon: <MessageCircleHeart size={17} /> },
+    { label: "Birthdays", to: "/birthdays", icon: <Heart size={17} /> },
     { label: "Breakup", to: "/breakup", icon: <ArrowRight size={17} /> },
     { label: "Pages", to: "/pages", icon: <FilePlus2 size={17} /> },
     { label: "Analytics", to: "/analytics", icon: <ChartNoAxesColumn size={17} /> },
@@ -390,7 +412,22 @@ function PublicProposal() {
     document.title = "A little moment, just for you · Just us";
     const description = document.querySelector('meta[name="description"]');
     description?.setAttribute("content", "Someone has made a little moment just for you.");
-    return () => { active = false; };
+    let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const hadRobots = Boolean(robots);
+    if (!robots) {
+      robots = document.createElement("meta");
+      robots.name = "robots";
+      document.head.appendChild(robots);
+    }
+    const previousRobots = robots.content;
+    robots.content = "noindex,nofollow,noarchive";
+    return () => {
+      active = false;
+      if (robots) {
+        if (hadRobots) robots.content = previousRobots;
+        else robots.remove();
+      }
+    };
   }, [slug]);
   useEffect(() => {
     if (proposal?.experienceType !== "page") return;
