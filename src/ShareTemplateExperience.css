@@ -215,22 +215,20 @@
 .proposal-letter-toolbar .share-music-button { min-height: 34px; margin: 0; padding: 4px 10px; background: #fffdf0cc; font-size: .78rem; }
 .proposal-letter-toolbar .share-response-error { margin: 0; padding: 4px 8px; background: #fffdf0e8; }
 .proposal-letter-toolbar.has-stream-player { top: 12px; right: 14px; }
-.share-music-embed { width: min(340px, calc(100vw - 28px)); overflow: hidden; padding: 8px; border: 1px solid #ffffffc9; border-radius: 16px; background: #fffdf0ed; box-shadow: 0 8px 28px #56363b20; }
-.share-music-embed > p { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #795965; font-size: .62rem; font-weight: 800; letter-spacing: .11em; }
-.share-music-embed > p span { margin-left: auto; color: #a17c88; font-size: .58rem; letter-spacing: .04em; }
-.share-music-embed iframe { display: block; border: 0; border-radius: 10px; }
+.share-background-music { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.share-background-music iframe { display: block; width: 1px; height: 1px; border: 0; }
 .proposal-letter-layout { position: relative; display: flex; width: 100%; height: auto; min-height: 0; flex-direction: column; margin: 0; padding-bottom: clamp(100px, 16vw, 190px); background: linear-gradient(180deg, #fff 0%, #fff8fb 30%, #f5cadb 70%, #f8dce7 88%, #fff 100%); }
 .proposal-letter-page { position: relative; flex: 0 0 auto; width: 100%; height: auto; aspect-ratio: 4200 / 4950; overflow: hidden; container-type: inline-size; touch-action: pan-y; }
 .proposal-letter-art { display: block; width: 100%; height: auto; }
-.proposal-letter-copy { position: absolute; inset: 16% 17% 17% 18%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 1.1cqw, 15px); overflow: hidden; text-align: center; }
-.proposal-letter-recipient { max-width: 100%; margin: clamp(2px, .4cqw, 6px) 0; color: #7a5350; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(.8rem, 1.7cqw, 1.35rem); font-style: italic; font-weight: 700; letter-spacing: .08em; line-height: 1.25; text-align: center; text-transform: uppercase; overflow-wrap: anywhere; }
-.share-template.share-proposal-letter .proposal-letter-copy h1 { max-width: 100%; max-height: 26%; margin: 0; overflow: hidden; color: #6e3543; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: clamp(1.25rem, 5.2cqw, 4.1rem); font-weight: 400; letter-spacing: 0; line-height: 1.05; overflow-wrap: anywhere; }
-.share-template.share-proposal-letter .proposal-letter-copy h1.is-long { font-size: clamp(1rem, 4cqw, 3.2rem); }
-.proposal-letter-message { width: 100%; max-height: 60%; margin: 0; overflow: auto; color: #4d3b38; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(.75rem, 1.8cqw, 1.35rem); font-style: italic; font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
-.proposal-letter-message.is-medium { font-size: clamp(.7rem, 1.55cqw, 1.2rem); }
-.proposal-letter-message.is-long { max-height: 64%; font-size: clamp(.65rem, 1.25cqw, 1rem); }
-.proposal-letter-signature { max-width: 100%; margin: 0; color: #65454a; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(.7rem, 1.5cqw, 1.2rem); font-style: italic; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.proposal-letter-signature strong { color: #743b4a; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: clamp(1.1rem, 3.5cqw, 2.6rem); font-style: normal; font-weight: 400; }
+.proposal-letter-copy { position: absolute; inset: 15% 17% 14% 18%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(5px, 1.5cqw, 18px); overflow: hidden; text-align: center; }
+.proposal-letter-recipient { max-width: 100%; margin: clamp(2px, .4cqw, 6px) 0; color: #7a5350; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1rem, 2.5cqw, 1.6rem); font-style: italic; font-weight: 700; letter-spacing: .08em; line-height: 1.25; text-align: center; text-transform: uppercase; overflow-wrap: anywhere; }
+.share-template.share-proposal-letter .proposal-letter-copy h1 { max-width: 100%; max-height: 30%; margin: 0; overflow: hidden; color: #6e3543; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: clamp(1.6rem, 7cqw, 5rem); font-weight: 400; letter-spacing: 0; line-height: 1.05; overflow-wrap: anywhere; }
+.share-template.share-proposal-letter .proposal-letter-copy h1.is-long { font-size: clamp(1.3rem, 5.2cqw, 3.8rem); }
+.proposal-letter-message { width: 100%; max-height: 60%; margin: 0; overflow: auto; color: #4d3b38; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1rem, 2.5cqw, 1.55rem); font-style: italic; font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.proposal-letter-message.is-medium { font-size: clamp(.95rem, 2.25cqw, 1.4rem); }
+.proposal-letter-message.is-long { max-height: 64%; font-size: clamp(.88rem, 1.9cqw, 1.2rem); }
+.proposal-letter-signature { max-width: 100%; margin: 0; color: #65454a; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(.9rem, 2cqw, 1.5rem); font-style: italic; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.proposal-letter-signature strong { color: #743b4a; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: clamp(1.5rem, 4.5cqw, 3.4rem); font-style: normal; font-weight: 400; }
 .proposal-memory-frames { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(8px, 2vw, 24px); width: min(92%, 1160px); margin: clamp(20px, 4vw, 46px) auto clamp(30px, 5vw, 60px); }
 .proposal-memory-frame { position: relative; display: grid; aspect-ratio: 1; place-items: center; min-width: 0; min-height: 0; margin: 0; overflow: hidden; border: clamp(3px, .55vw, 7px) solid #fff; background: #fff8; box-shadow: 0 8px 25px #431d2730; }
 .proposal-memory-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -268,9 +266,17 @@
 .proposal-answer-yes { position: absolute; top: 50%; left: 50%; width: min(90%, 320px); transform: translate(-50%, -50%); }
 .proposal-answer-yes:hover { transform: translate(-50%, calc(-50% - 2px)); }
 .proposal-answer-yes:disabled, .proposal-answer-no:disabled { cursor: wait; opacity: .65; }
-.proposal-answer-no { position: absolute; z-index: 1; min-height: 38px; padding: 7px 12px; border: 1px solid #d7b7c3; border-radius: 999px; background: #fff; color: #604553; font-size: .9rem; font-weight: 600; cursor: pointer; transition: left .18s ease, top .18s ease; }
+.proposal-answer-no { position: fixed; z-index: 21; left: 12px; top: 12px; min-height: 38px; padding: 7px 12px; border: 1px solid #d7b7c3; border-radius: 999px; background: #fff; color: #604553; font-size: .9rem; font-weight: 600; cursor: pointer; transition: left .18s ease, top .18s ease; }
 .proposal-answer-video { display: block; width: min(100%, 280px); aspect-ratio: 4 / 5; max-height: min(38svh, 320px); margin: 0 auto 14px; border: 1px solid #e8cbd8; border-radius: 18px; background: #24121d; object-fit: cover; object-position: center bottom; box-shadow: 0 12px 32px #713b5626; }
 .proposal-answer-countdown { margin: 0; color: #8b6d7d; font-size: .9rem; }
+.proposal-happy-page { position: fixed; inset: 0; z-index: 22; display: flex; min-height: 100svh; flex-direction: column; align-items: center; justify-content: center; overflow-y: auto; padding: max(28px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% 0%, #fff8fc 0%, #ffe5ee 50%, #f5c7d8 100%); color: #56363b; text-align: center; animation: proposal-overlay-in .45s ease both; }
+.proposal-happy-sparkles { margin-bottom: clamp(18px, 5vh, 38px); color: #bd597d; font-size: clamp(1.4rem, 6vw, 2.5rem); animation: happy-sparkle-pulse 1.8s ease-in-out infinite; }
+.proposal-happy-page .proposal-question-eyebrow { color: #a54f70; }
+.proposal-happy-page h1 { width: min(100%, 760px); margin: 14px 0; color: #713b56; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: clamp(2.6rem, 10vw, 5.5rem); font-weight: 400; line-height: 1.1; }
+.proposal-happy-message { width: min(100%, 640px); margin: 0; color: #704755; font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(1.35rem, 5vw, 2.1rem); font-weight: 600; line-height: 1.35; }
+.proposal-happy-signature { margin: clamp(22px, 5vh, 38px) 0 18px; color: #795965; font-family: "Cormorant Garamond", Georgia, serif; font-size: 1rem; font-style: italic; line-height: 1.5; }
+.proposal-happy-signature strong { color: #743b4a; font-family: "Great Vibes", "Cormorant Garamond", cursive; font-size: 2.4rem; font-style: normal; font-weight: 400; }
+@keyframes happy-sparkle-pulse { 50% { transform: scale(1.08); opacity: .75; } }
 .proposal-chat-preview { position: fixed; right: 20px; bottom: 20px; z-index: 18; display: flex; width: min(380px, calc(100vw - 32px)); max-height: min(560px, calc(100svh - 40px)); flex-direction: column; overflow: hidden; border: 1px solid #ffffffc9; border-radius: 20px; background: white; box-shadow: 0 18px 60px #36162435; color: #56363b; }
 .proposal-chat-preview > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #f1e6eb; background: #fffafd; }
 .proposal-chat-preview > header > div { display: grid; gap: 3px; }
@@ -293,12 +299,18 @@
 @keyframes proposal-dialog-in { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes proposal-dialog-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(12px) scale(.97); } }
 @media (max-width: 520px) {
-  .proposal-letter-toolbar.has-stream-player { left: 10px; right: 10px; justify-content: flex-end; }
-  .share-music-embed { width: min(320px, calc(100vw - 20px)); }
-  .proposal-letter-copy { inset: 16% 17% 17% 18%; gap: 3px; }
+  .proposal-letter-copy { inset: 15% 17% 13% 18%; }
   .proposal-memory-frames { width: min(94%, 1160px); gap: 8px; }
   .proposal-flower-sticker { width: 18%; }
-  .proposal-letter-toolbar .share-music-button { min-height: 30px; font-size: .7rem; }
+  .proposal-letter-copy { gap: 4px; }
+  .proposal-letter-recipient { font-size: clamp(.95rem, 3.2cqw, 1.35rem); }
+  .share-template.share-proposal-letter .proposal-letter-copy h1 { font-size: clamp(1.65rem, 8cqw, 2.6rem); }
+  .share-template.share-proposal-letter .proposal-letter-copy h1.is-long { font-size: clamp(1.3rem, 6cqw, 2.1rem); }
+  .proposal-letter-message { font-size: clamp(1rem, 3.4cqw, 1.3rem); }
+  .proposal-letter-message.is-medium { font-size: clamp(.95rem, 3cqw, 1.2rem); }
+  .proposal-letter-message.is-long { font-size: clamp(.88rem, 2.5cqw, 1.05rem); }
+  .proposal-letter-signature { font-size: clamp(.9rem, 2.8cqw, 1.2rem); }
+  .proposal-letter-signature strong { font-size: clamp(1.5rem, 5.8cqw, 2.3rem); }
   .proposal-question-card { border-radius: 22px; }
   .proposal-question-dialog { border-radius: 20px; }
   .proposal-answer-arena { min-height: clamp(100px, 20vh, 145px); }

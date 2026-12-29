@@ -31,6 +31,7 @@ export default function ProposalExperience({ proposal, preview = false, onFlower
   const [musicNeedsGesture, setMusicNeedsGesture] = useState(false);
   const [error, setError] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicStartedRef = useRef(false);
   const envelopeTimerRef = useRef<number | null>(null);
   const experienceType = proposal.experienceType || "romance";
 
@@ -70,6 +71,23 @@ export default function ProposalExperience({ proposal, preview = false, onFlower
       if (envelopeTimerRef.current !== null) window.clearTimeout(envelopeTimerRef.current);
     };
   }, [proposal.id, proposal.slug]);
+
+  useEffect(() => {
+    musicStartedRef.current = false;
+    if (preview || !proposal.backgroundMusic || experienceType === "closure" || experienceType === "page" || usesShareTemplate(proposal, experienceType)) return;
+    const startOnFirstInteraction = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".music-toggle")) return;
+      if (musicStartedRef.current) return;
+      musicStartedRef.current = true;
+      void startMusic();
+    };
+    document.addEventListener("pointerdown", startOnFirstInteraction, { capture: true, once: true });
+    document.addEventListener("keydown", startOnFirstInteraction, { capture: true, once: true });
+    return () => {
+      document.removeEventListener("pointerdown", startOnFirstInteraction, true);
+      document.removeEventListener("keydown", startOnFirstInteraction, true);
+    };
+  }, [preview, proposal.backgroundMusic, proposal.templateId, experienceType, startMusic]);
 
   useEffect(() => {
     if (preview || !proposal.backgroundMusic || experienceType === "closure" || !("mediaSession" in navigator)) return;

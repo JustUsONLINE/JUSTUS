@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Music2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { recordExperienceResponse, recordProposalReport, recordYes } from "./services";
 import { LiveChatPanel } from "./LiveChat";
@@ -42,30 +41,35 @@ function getMusicEmbed(value: string | undefined) {
       const parts = url.pathname.split("/").filter(Boolean).filter((part) => !part.startsWith("intl-"));
       if (["track", "album", "playlist", "episode", "show"].includes(parts[0]) && parts[1]) {
         const type = parts[0];
+        const embedUrl = new URL(`https://open.spotify.com/embed/${type}/${encodeURIComponent(parts[1])}`);
+        embedUrl.searchParams.set("autoplay", "1");
         return {
           provider: "Spotify",
-          src: `https://open.spotify.com/embed/${type}/${encodeURIComponent(parts[1])}`,
-          height: type === "track" || type === "episode" ? 80 : 152,
+          src: embedUrl.toString(),
         };
       }
     }
     if (host === "music.apple.com" && /^\/[a-z]{2}\/(album|playlist|music-video|station)\/[^/]+\/[a-z0-9._-]+(?:\/|$)/i.test(url.pathname)) {
+      url.hostname = "embed.music.apple.com";
+      url.searchParams.set("autoplay", "1");
       return {
         provider: "Apple Music",
-        src: `https://embed.music.apple.com${url.pathname}${url.search}`,
-        height: 175,
+        src: url.toString(),
       };
     }
     if (host === "audiomack.com") {
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts[0] === "embed" && parts[1] === "song" && parts[2] && parts[3]) {
-        return { provider: "Audiomack", src: `https://audiomack.com/${parts.map(encodeURIComponent).join("/")}`, height: 110 };
+        const embedUrl = new URL(`https://audiomack.com/${parts.map(encodeURIComponent).join("/")}`);
+        embedUrl.searchParams.set("autoplay", "1");
+        return { provider: "Audiomack", src: embedUrl.toString() };
       }
       if (parts[0] && parts[1] === "song" && parts[2]) {
+        const embedUrl = new URL(`https://audiomack.com/embed/song/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[2])}`);
+        embedUrl.searchParams.set("autoplay", "1");
         return {
           provider: "Audiomack",
-          src: `https://audiomack.com/embed/song/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[2])}`,
-          height: 110,
+          src: embedUrl.toString(),
         };
       }
     }
@@ -75,21 +79,20 @@ function getMusicEmbed(value: string | undefined) {
   return null;
 }
 
-function MusicEmbed({ value }: { value: string }) {
+function MusicEmbed({ value, started }: { value: string; started: boolean }) {
   const embed = getMusicEmbed(value);
-  if (!embed) return null;
-  return <section className="share-music-embed" aria-label={`${embed.provider} music player`}>
-    <p><Music2 size={14} /> LISTEN TO THE SONG <span>{embed.provider}</span></p>
+  if (!embed || !started) return null;
+  return <div className="share-background-music" aria-hidden="true" data-provider={embed.provider}>
     <iframe
       src={embed.src}
       title={`${embed.provider} music player`}
-      width="100%"
-      height={embed.height}
-      loading="lazy"
+      width="1"
+      height="1"
+      tabIndex={-1}
       allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
       referrerPolicy="strict-origin-when-cross-origin"
     />
-  </section>;
+  </div>;
 }
 
 function Photos({ proposal }: { proposal: Proposal }) {
@@ -236,18 +239,23 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
   const [entered, setEntered] = useState(false);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
+  const [streamMusicStarted, setStreamMusicStarted] = useState(false);
   const [musicError, setMusicError] = useState("");
   const [questionOpen, setQuestionOpen] = useState(false);
   const [questionClosing, setQuestionClosing] = useState(false);
   const [answerAccepted, setAnswerAccepted] = useState(false);
   const [answerBusy, setAnswerBusy] = useState(false);
   const [answerError, setAnswerError] = useState("");
-  const [noButtonPosition, setNoButtonPosition] = useState({ left: "7%", top: "58%" });
+  const [showHappyPage, setShowHappyPage] = useState(false);
+  const [noButtonPosition, setNoButtonPosition] = useState<{ left: number; top: number } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [declined, setDeclined] = useState(false);
   const [visibleStops, setVisibleStops] = useState(false);
   const stopsRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicStartedRef = useRef(false);
+  const yesButtonRef = useRef<HTMLButtonElement>(null);
+  const noButtonRef = useRef<HTMLButtonElement>(null);
   const memories = proposal.memories || [];
   const photos = [...new Set([proposal.backgroundImage || proposal.coupleImage || "", ...(proposal.mediaUrls || [])].filter(Boolean))];
   const title = fillName(proposal.proposalQuestion || proposal.title || "A little note for you", proposal);
@@ -290,6 +298,41 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
   };
 
   useEffect(() => {
+    musicStartedRef.current = false;
+    setStreamMusicStarted(false);
+    setMusicOn(false);
+    if (preview || (!proposal.backgroundMusic && !proposal.backgroundMusicUrl)) return;
+
+    const startOnFirstInteraction = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".share-music-button")) return;
+      if (musicStartedRef.current) return;
+      musicStartedRef.current = true;
+      const audio = audioRef.current;
+      if (audio) {
+        audio.volume = 0.22;
+        void audio.play().then(() => {
+          setMusicOn(true);
+          setMusicError("");
+        }).catch((reason: unknown) => {
+          musicStartedRef.current = false;
+          setMusicOn(false);
+          setMusicError(reason instanceof Error && reason.name === "NotAllowedError"
+            ? "Tap Play music to start the song."
+            : "The song couldn’t be played. Try the music control again.");
+        });
+      }
+      if (proposal.backgroundMusicUrl) setStreamMusicStarted(true);
+    };
+
+    document.addEventListener("pointerdown", startOnFirstInteraction, { capture: true, once: true });
+    document.addEventListener("keydown", startOnFirstInteraction, { capture: true, once: true });
+    return () => {
+      document.removeEventListener("pointerdown", startOnFirstInteraction, true);
+      document.removeEventListener("keydown", startOnFirstInteraction, true);
+    };
+  }, [preview, proposal.backgroundMusic, proposal.backgroundMusicUrl]);
+
+  useEffect(() => {
     if (!answerAccepted) return;
     const closeTimer = window.setTimeout(() => {
       setQuestionClosing(true);
@@ -297,13 +340,23 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
     const finishTimer = window.setTimeout(() => {
       setQuestionOpen(false);
       setQuestionClosing(false);
-      setChatOpen(true);
+      setShowHappyPage(true);
     }, 10_400);
+    const chatTimer = window.setTimeout(() => {
+      setShowHappyPage(false);
+      setChatOpen(true);
+    }, 16_400);
     return () => {
       window.clearTimeout(closeTimer);
       window.clearTimeout(finishTimer);
+      window.clearTimeout(chatTimer);
     };
   }, [answerAccepted, preview]);
+
+  const openConversation = () => {
+    setShowHappyPage(false);
+    setChatOpen(true);
+  };
 
   const acceptProposal = async () => {
     if (answerBusy) return;
@@ -336,21 +389,44 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
 
   const dodgeNoButton = (pointerType?: string) => {
     if (!pointerType) return;
-    const positions = [
-      { left: "7%", top: "58%" },
-      { left: "70%", top: "55%" },
-      { left: "14%", top: "8%" },
-      { left: "68%", top: "10%" },
-      { left: "38%", top: "64%" },
-      { left: "38%", top: "30%" },
-      { left: "4%", top: "28%" },
-      { left: "76%", top: "35%" },
-    ];
-    setNoButtonPosition((current) => {
-      const choices = positions.filter((position) => position.left !== current.left || position.top !== current.top);
-      return choices[Math.floor(Math.random() * choices.length)];
-    });
+    const button = noButtonRef.current;
+    const yesBounds = yesButtonRef.current?.getBoundingClientRect();
+    const width = button?.offsetWidth || 140;
+    const height = button?.offsetHeight || 40;
+    const padding = 12;
+    const maxLeft = Math.max(padding, window.innerWidth - width - padding);
+    const maxTop = Math.max(padding, window.innerHeight - height - padding);
+    const safeYesBounds = yesBounds ? {
+      left: yesBounds.left - width,
+      right: yesBounds.right + width,
+      top: yesBounds.top - height,
+      bottom: yesBounds.bottom + height,
+    } : null;
+    let position = { left: padding, top: padding };
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const candidate = {
+        left: padding + Math.random() * (maxLeft - padding),
+        top: padding + Math.random() * (maxTop - padding),
+      };
+      const overlapsYes = safeYesBounds
+        && candidate.left < safeYesBounds.right
+        && candidate.left + width > safeYesBounds.left
+        && candidate.top < safeYesBounds.bottom
+        && candidate.top + height > safeYesBounds.top;
+      position = candidate;
+      if (!overlapsYes) break;
+    }
+    setNoButtonPosition(position);
   };
+
+  useEffect(() => {
+    if (!questionOpen || answerAccepted) {
+      setNoButtonPosition(null);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => dodgeNoButton("mouse"));
+    return () => window.cancelAnimationFrame(frame);
+  }, [questionOpen, answerAccepted]);
 
   const responseSection = <section className="share-finale" id="share-finale">
     <p className="share-eyebrow">{experienceType === "birthday" ? "SEASON FINALE" : breakup ? "A NOTE, WITH CARE" : "THE MOMENT IS YOURS"}</p>
@@ -364,11 +440,11 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
 
   if (experienceType === "romance") return <main className="share-template share-proposal-letter" style={colors}>
     {proposal.backgroundMusic && <audio ref={audioRef} src={proposal.backgroundMusic} loop preload="none" onPlay={() => setMusicOn(true)} onPause={() => setMusicOn(false)} />}
-    <div className={`proposal-letter-toolbar${proposal.backgroundMusicUrl ? " has-stream-player" : ""}`}>
+    <div className="proposal-letter-toolbar">
       {proposal.backgroundMusic && <button type="button" className="share-music-button" onClick={() => void playMusic()}>{musicOn ? "Pause music" : "Play music"}</button>}
-      {proposal.backgroundMusicUrl && <MusicEmbed value={proposal.backgroundMusicUrl} />}
       {musicError && <p role="alert" className="share-response-error">{musicError}</p>}
     </div>
+    {proposal.backgroundMusicUrl && <MusicEmbed value={proposal.backgroundMusicUrl} started={streamMusicStarted} />}
     <ProposalLetterExperience proposal={proposal} preview={preview} onFlowersChange={onFlowerDecorationsChange}>
       <section className="proposal-question-card">
         <h1>The big question</h1>
@@ -382,36 +458,13 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
         }}>Tap to Answer</button>
       </section>
     </ProposalLetterExperience>
-    {questionOpen && createPortal(<div className={`proposal-question-overlay${questionClosing ? " is-closing" : ""}`} role="presentation">
-      <section className="proposal-question-dialog" role="dialog" aria-modal="true" aria-labelledby="proposal-dialog-title">
+    {questionOpen && createPortal(<div className={`proposal-question-overlay${questionClosing ? " is-closing" : ""}`} role="dialog" aria-modal="true" aria-labelledby="proposal-dialog-title">
+      <section className="proposal-question-dialog">
         {!answerAccepted ? <>
           <p className="proposal-question-eyebrow">THE BIG QUESTION</p>
           <h2 id="proposal-dialog-title">{title}</h2>
           <div className="proposal-answer-arena">
-            <button type="button" className="proposal-answer-yes" onClick={() => void acceptProposal()} disabled={answerBusy}>{answerBusy ? "One moment…" : "Yes, I will be your girlfriend"}</button>
-            <button
-              type="button"
-              className="proposal-answer-no"
-              style={noButtonPosition}
-              onPointerEnter={(event) => dodgeNoButton(event.pointerType)}
-              onPointerDown={(event) => {
-                if (event.pointerType !== "mouse") {
-                  event.preventDefault();
-                  dodgeNoButton(event.pointerType);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  void declineProposal();
-                }
-              }}
-              onClick={(event) => {
-                event.preventDefault();
-                dodgeNoButton("mouse");
-              }}
-              disabled={answerBusy}
-            >No, I’m sorry</button>
+            <button ref={yesButtonRef} type="button" className="proposal-answer-yes" onClick={() => void acceptProposal()} disabled={answerBusy}>{answerBusy ? "One moment…" : "Yes, I will be your girlfriend"}</button>
           </div>
           {answerError && <p className="share-response-error" role="alert">{answerError}</p>}
         </> : <>
@@ -429,7 +482,40 @@ export default function ShareTemplateExperience({ proposal, preview, onFlowerDec
           <p className="proposal-answer-countdown">Your conversation will open in a few seconds…</p>
         </>}
       </section>
+      {!answerAccepted && <button
+        ref={noButtonRef}
+        type="button"
+        className="proposal-answer-no"
+        style={noButtonPosition ? { left: noButtonPosition.left, top: noButtonPosition.top } : { visibility: "hidden" }}
+        aria-describedby="proposal-dialog-title"
+        onPointerEnter={(event) => dodgeNoButton(event.pointerType)}
+        onPointerDown={(event) => {
+          if (event.pointerType !== "mouse") {
+            event.preventDefault();
+            dodgeNoButton(event.pointerType);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            void declineProposal();
+          }
+        }}
+        onClick={(event) => {
+          event.preventDefault();
+          dodgeNoButton("mouse");
+        }}
+        disabled={answerBusy}
+      >No, I’m sorry</button>}
     </div>, document.body)}
+    {showHappyPage && createPortal(<main className="proposal-happy-page" role="status">
+      <div className="proposal-happy-sparkles" aria-hidden="true">💖　✨　🌹　✨　💖</div>
+      <p className="proposal-question-eyebrow">A YES I’LL NEVER FORGET</p>
+      <h1>You’ve made me the happiest guy on earth right now</h1>
+      <p className="proposal-happy-message">And I’ll make sure you’re the happiest princess on earth too.</p>
+      <p className="proposal-happy-signature">With all my love,<br /><strong>{proposal.senderName}</strong></p>
+      <button type="button" className="proposal-open-question" onClick={openConversation}>Open our conversation</button>
+    </main>, document.body)}
     {chatOpen && (preview
       ? createPortal(<ProposalChatPreview recipientName={proposal.recipientName} senderName={proposal.senderName} onClose={() => setChatOpen(false)} />, document.body)
       : <LiveChatPanel proposal={proposal} role="recipient" onClose={() => setChatOpen(false)} />)}
@@ -536,6 +622,7 @@ function GardenWalk({
   const [musicOn, setMusicOn] = useState(false);
   const [musicError, setMusicError] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicStartedRef = useRef(false);
   const toggleMusic = async () => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -553,6 +640,31 @@ function GardenWalk({
       setMusicError("Music could not be played. Try the music control again.");
     }
   };
+  useEffect(() => {
+    musicStartedRef.current = false;
+    if (preview || breakup || !proposal.backgroundMusic) return;
+    const startOnFirstInteraction = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".share-music-button")) return;
+      if (musicStartedRef.current || !audioRef.current) return;
+      musicStartedRef.current = true;
+      void audioRef.current.play().then(() => {
+        setMusicOn(true);
+        setMusicError("");
+      }).catch((reason: unknown) => {
+        musicStartedRef.current = false;
+        setMusicOn(false);
+        setMusicError(reason instanceof Error && reason.name === "NotAllowedError"
+          ? "Tap Play music to start the song."
+          : "Music could not be played. Try the music control again.");
+      });
+    };
+    document.addEventListener("pointerdown", startOnFirstInteraction, { capture: true, once: true });
+    document.addEventListener("keydown", startOnFirstInteraction, { capture: true, once: true });
+    return () => {
+      document.removeEventListener("pointerdown", startOnFirstInteraction, true);
+      document.removeEventListener("keydown", startOnFirstInteraction, true);
+    };
+  }, [preview, breakup, proposal.backgroundMusic]);
   return <main className={`share-template share-garden${breakup ? " is-breakup" : ""}`} style={style}>
     <Decorations proposal={proposal} breakup={breakup} />
     {proposal.backgroundMusic && !breakup && <audio ref={audioRef} src={proposal.backgroundMusic} loop preload="none" />}
