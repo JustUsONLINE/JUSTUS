@@ -66,6 +66,9 @@ async function createHarness({
           }
           throw error;
         }
+        if (options.prompt.includes("one original, memorable follow-up")) {
+          return JSON.stringify({ line: "That might be the sweetest plot twist my day needed." });
+        }
         return JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] });
       },
     },
@@ -130,6 +133,59 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(state.schema.signal instanceof AbortSignal, true);
 });
 
+test("follow-up generation responds to the reply and charges one generation", async () => {
+  const { request, state } = await createHarness();
+  const response = await request("/api/follow-up", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({
+      style: "romantic",
+      sentLine: "You make ordinary days feel like a favorite song.",
+      message: "That might be the sweetest thing anyone's said to me.",
+    }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.line, "That might be the sweetest plot twist my day needed.");
+  assert.equal(result.usage.used, 1);
+  assert.match(state.schema.prompt, /ordinary days feel like a favorite song/);
+  assert.match(state.schema.prompt, /sweetest thing anyone's said/);
+  assert.match(state.schema.prompt, /easy, genuine opening/i);
+  assert.equal(state.modelCalls, 1);
+});
+
+test("invalid follow-up replies do not consume quota", async () => {
+  const { request, state } = await createHarness();
+  for (const body of [
+    { style: "romantic", message: " " },
+    { style: "romantic", message: "x".repeat(501) },
+    { style: "romantic", message: "Hello", sentLine: "x".repeat(301) },
+    { style: "unknown", message: "Hello" },
+  ]) {
+    const response = await request("/api/follow-up", {
+      method: "POST", auth: "valid-token", body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(state.reserves, 0);
+  assert.equal(state.modelCalls, 0);
+});
+
+test("follow-up and line generation share the daily limit", async () => {
+  const { request, state } = await createHarness({ limit: 1 });
+  const first = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth" }),
+  });
+  assert.equal(first.status, 200);
+  const blocked = await request("/api/follow-up", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "smooth", message: "That was sweet." }),
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal(state.modelCalls, 1);
+});
+
 test("Dirty & Flirty prompt emphasizes passionate romance without explicit content", async () => {
   const { request, state } = await createHarness();
   const response = await request("/api/generate", {
@@ -139,7 +195,7 @@ test("Dirty & Flirty prompt emphasizes passionate romance without explicit conte
   });
   assert.equal(response.status, 200);
   assert.match(state.schema.prompt, /intensely romantic/i);
-  assert.match(state.schema.prompt, /passionate and romantic/i);
+  assert.match(state.schema.prompt, /especially passionate and romantic/i);
   assert.match(state.schema.prompt, /non-graphic/i);
 });
 

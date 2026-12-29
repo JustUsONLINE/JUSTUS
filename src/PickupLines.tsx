@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, Heart, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
-import { generatePickupLines, getPickupUsage, PickupLineApiError, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
+import { Check, Copy, Heart, LoaderCircle, MessageCircle, Quote, RefreshCw, Send } from "lucide-react";
+import { generatePickupFollowUp, generatePickupLines, getPickupUsage, PickupLineApiError, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
 import "./PickupLines.css";
 
 const styles: { id: PickupLineStyle; name: string }[] = [
@@ -14,11 +14,15 @@ const styles: { id: PickupLineStyle; name: string }[] = [
 export default function PickupLines() {
   const [style, setStyle] = useState<PickupLineStyle>("romantic");
   const [context, setContext] = useState("");
+  const [sentLine, setSentLine] = useState("");
+  const [recipientReply, setRecipientReply] = useState("");
   const [lines, setLines] = useState<string[]>([]);
+  const [followUpLine, setFollowUpLine] = useState("");
   const [usage, setUsage] = useState<PickupUsage | null>(null);
   const [loading, setLoading] = useState(false);
+  const [followUpLoading, setFollowUpLoading] = useState(false);
   const [error, setError] = useState("");
-  const [copiedLine, setCopiedLine] = useState<number | "all" | null>(null);
+  const [copiedLine, setCopiedLine] = useState<number | "all" | "follow-up" | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -32,7 +36,7 @@ export default function PickupLines() {
 
   const generate = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    if (loading || usage?.remaining === 0) return;
+    if (loading || followUpLoading || usage?.remaining === 0) return;
     setLoading(true);
     setError("");
     setCopiedLine(null);
@@ -48,7 +52,26 @@ export default function PickupLines() {
     }
   };
 
-  const copyLine = async (line: string, index: number | "all") => {
+  const generateFollowUp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading || followUpLoading || usage?.remaining === 0 || !recipientReply.trim()) return;
+    setFollowUpLoading(true);
+    setError("");
+    setCopiedLine(null);
+    setFollowUpLine("");
+    try {
+      const result = await generatePickupFollowUp(style, recipientReply.trim(), sentLine.trim());
+      setFollowUpLine(result.line);
+      setUsage(result.usage);
+    } catch (reason) {
+      if (reason instanceof PickupLineApiError && reason.usage) setUsage(reason.usage);
+      setError(reason instanceof Error ? reason.message : "Could not generate a follow-up. Please try again.");
+    } finally {
+      setFollowUpLoading(false);
+    }
+  };
+
+  const copyLine = async (line: string, index: number | "all" | "follow-up") => {
     try {
       await navigator.clipboard.writeText(line);
       setCopiedLine(index);
@@ -92,8 +115,8 @@ export default function PickupLines() {
         />
         <div className="pickup-form-footer">
           <p>{context.length}/120 · No names needed</p>
-          <button className="pickup-generate" type="submit" disabled={loading || usage?.remaining === 0}>
-            {loading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding the words…</> : lines.length ? <><RefreshCw size={16} /> Generate five more</> : <><Sparkles size={17} /> Generate five lines</>}
+          <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0}>
+            {loading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding the words…</> : lines.length ? <><RefreshCw size={16} /> Generate five more</> : <><Quote size={17} /> Generate five lines</>}
           </button>
         </div>
       </form>
@@ -120,6 +143,52 @@ export default function PickupLines() {
           <span><Heart size={22} /></span>
           <p>Your five lines will appear here.</p>
           <small>Choose a style, add a hint if you like, and let’s get the conversation started.</small>
+        </div>}
+      </section>
+
+      <section className="pickup-followup" aria-labelledby="pickup-followup-title">
+        <div className="pickup-followup-heading">
+          <span><MessageCircle size={18} /></span>
+          <div>
+            <h2 id="pickup-followup-title">Keep the conversation going</h2>
+            <p>Share what they said, and get a thoughtful next message that fits the moment.</p>
+          </div>
+        </div>
+        <form onSubmit={(event) => void generateFollowUp(event)}>
+          <label className="pickup-context-label" htmlFor="pickup-sent-line">What did you send? <span>Optional</span></label>
+          <textarea
+            id="pickup-sent-line"
+            className="pickup-context"
+            value={sentLine}
+            onChange={(event) => setSentLine(event.target.value.slice(0, 300))}
+            maxLength={300}
+            placeholder="Paste the line you sent so the follow-up can connect naturally…"
+            rows={2}
+          />
+          <label className="pickup-context-label" htmlFor="pickup-recipient-reply">What did they reply? <span>Required</span></label>
+          <textarea
+            id="pickup-recipient-reply"
+            className="pickup-context"
+            value={recipientReply}
+            onChange={(event) => setRecipientReply(event.target.value.slice(0, 500))}
+            maxLength={500}
+            placeholder="Paste their reply here…"
+            rows={3}
+            required
+          />
+          <div className="pickup-followup-footer">
+            <p>Uses one of your remaining daily generations. JustUs doesn’t save your pasted messages.</p>
+            <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0 || !recipientReply.trim()}>
+              {followUpLoading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding your next line…</> : <><Send size={17} /> Generate a reply</>}
+            </button>
+          </div>
+        </form>
+        {followUpLine && <div className="pickup-followup-answer" aria-live="polite">
+          <p>{followUpLine}</p>
+          <button type="button" aria-label="Copy follow-up message" onClick={() => void copyLine(followUpLine, "follow-up")}>
+            {copiedLine === "follow-up" ? <Check size={17} /> : <Copy size={17} />}
+            {copiedLine === "follow-up" ? "Copied" : "Copy"}
+          </button>
         </div>}
       </section>
 

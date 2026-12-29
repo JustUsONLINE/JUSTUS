@@ -18,7 +18,7 @@
 .pickup-heading { max-width: 670px; margin: 0 auto 32px; text-align: center; }
 .pickup-heading h1 { margin: 9px 0; color: #fff !important; font-family: var(--serif); font-size: clamp(2.4rem, 5vw, 3.9rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.06; }
 .pickup-subtitle { max-width: 560px; margin: 0 auto; color: #e0e9f5; font-size: .98rem; line-height: 1.75; }
-.pickup-controls, .pickup-results { border: 1px solid #ffffff7a; border-radius: 24px; background: linear-gradient(145deg, #ffffff1b, #ffffff0c); box-shadow: inset 0 1px #ffffff26, 0 20px 60px #020b1a2e; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.pickup-controls, .pickup-results, .pickup-followup { border: 1px solid #ffffff7a; border-radius: 24px; background: linear-gradient(145deg, #ffffff1b, #ffffff0c); box-shadow: inset 0 1px #ffffff26, 0 20px 60px #020b1a2e; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 .pickup-controls { padding: clamp(20px, 4vw, 32px); }
 .pickup-style-field { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pickup-style-field legend { margin-bottom: 13px; color: #fff; font-size: .9rem; font-weight: 700; }
@@ -38,6 +38,18 @@
 .pickup-generate:hover:not(:disabled), .pickup-copy-all:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: inset 0 1px #ffffff52, 0 12px 30px #dd4b8c55; }
 .pickup-generate:disabled { cursor: not-allowed; filter: grayscale(.4); opacity: .65; }
 .pickup-results { margin-top: 20px; padding: clamp(20px, 4vw, 30px); }
+.pickup-followup { margin-top: 20px; padding: clamp(20px, 4vw, 30px); }
+.pickup-followup-heading { display: flex; align-items: flex-start; gap: 13px; }
+.pickup-followup-heading > span { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border: 1px solid #ffffff70; border-radius: 14px; background: #ffffff15; color: #ffacd0; }
+.pickup-followup-heading h2 { margin: 2px 0 5px; color: #fff !important; font-family: var(--serif); font-size: 1.55rem; font-weight: 600; }
+.pickup-followup-heading p { margin: 0; color: #e0e9f5; font-size: .82rem; line-height: 1.6; }
+.pickup-followup .pickup-context-label { margin-top: 18px; }
+.pickup-followup-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 16px; }
+.pickup-followup-footer p { margin: 0; color: #cfdaea; font-size: .72rem; line-height: 1.5; }
+.pickup-followup-answer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding: 14px; border: 1px solid #ffacd0a3; border-radius: 16px; background: #ed6ea51c; }
+.pickup-followup-answer p { margin: 0; color: #fff; font-size: .92rem; line-height: 1.65; overflow-wrap: anywhere; }
+.pickup-followup-answer button { display: inline-flex; min-height: 38px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; border: 1px solid #ffffff72; border-radius: 12px; background: #ffffff14; color: #fff; font-size: .74rem; font-weight: 700; cursor: pointer; }
+.pickup-followup-answer button:hover { border-color: #ff9ac4; background: #ed6ea52b; }
 .pickup-results-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; }
 .pickup-results-heading h2 { margin: 4px 0 0; color: #fff !important; font-family: var(--serif); font-size: 1.65rem; font-weight: 600; }
 .pickup-usage { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #ffffff71; border-radius: 999px; background: #ffffff12; color: #f4deeb; font-size: .7rem; }
@@ -69,10 +81,12 @@
 }
 @media (max-width: 420px) {
   .pickup-page { margin-right: -18px; margin-left: -18px; padding-right: 14px; padding-left: 14px; }
-  .pickup-controls, .pickup-results { border-radius: 20px; }
+  .pickup-controls, .pickup-results, .pickup-followup { border-radius: 20px; }
   .pickup-style-grid { gap: 8px; }
   .pickup-style-option { padding: 10px; }
   .pickup-form-footer { align-items: stretch; flex-direction: column; }
+  .pickup-followup-footer { align-items: stretch; flex-direction: column; }
+  .pickup-followup-footer p { text-align: center; }
   .pickup-form-footer p { text-align: right; }
   .pickup-generate { width: 100%; }
   .pickup-results-heading { align-items: flex-start; flex-direction: column; }

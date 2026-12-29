@@ -3,6 +3,7 @@ import { auth } from "./firebase";
 export type PickupLineStyle = "romantic" | "funny" | "smooth" | "flirty" | "ghanaian-pidgin";
 export type PickupUsage = { used: number; limit: number; remaining: number; resetAt: string };
 type PickupResponse = { lines: string[]; usage: PickupUsage };
+type PickupFollowUpResponse = { line: string; usage: PickupUsage };
 
 const apiBase = import.meta.env.VITE_PICKUP_API_URL?.trim().replace(/\/+$/, "");
 
@@ -51,4 +52,8 @@ export function getPickupUsage() {
 
 export function generatePickupLines(style: PickupLineStyle, context: string) {
   return request<PickupResponse>("/api/generate", { style, context });
+}
+
+export function generatePickupFollowUp(style: PickupLineStyle, message: string, sentLine: string) {
+  return request<PickupFollowUpResponse>("/api/follow-up", { style, message, sentLine });
 }
