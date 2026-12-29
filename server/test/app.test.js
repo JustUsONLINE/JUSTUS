@@ -130,6 +130,19 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(state.schema.signal instanceof AbortSignal, true);
 });
 
+test("Dirty & Flirty prompt emphasizes passionate romance without explicit content", async () => {
+  const { request, state } = await createHarness();
+  const response = await request("/api/generate", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "flirty" }),
+  });
+  assert.equal(response.status, 200);
+  assert.match(state.schema.prompt, /intensely romantic/i);
+  assert.match(state.schema.prompt, /passionate and romantic/i);
+  assert.match(state.schema.prompt, /non-graphic/i);
+});
+
 test("invalid styles and oversized context do not consume quota", async () => {
   const { request, state } = await createHarness();
   for (const body of [

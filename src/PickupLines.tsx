@@ -3,12 +3,12 @@ import { Check, Copy, Heart, LoaderCircle, RefreshCw, Sparkles } from "lucide-re
 import { generatePickupLines, getPickupUsage, PickupLineApiError, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
 import "./PickupLines.css";
 
-const styles: { id: PickupLineStyle; name: string; example: string }[] = [
-  { id: "romantic", name: "Romantic", example: "Warm & sincere" },
-  { id: "funny", name: "Funny", example: "Light & playful" },
-  { id: "smooth", name: "Smooth", example: "Confident & charming" },
-  { id: "flirty", name: "Flirty", example: "Playful & charming" },
-  { id: "ghanaian-pidgin", name: "Ghanaian Pidgin", example: "Local flavour" },
+const styles: { id: PickupLineStyle; name: string }[] = [
+  { id: "romantic", name: "Romantic" },
+  { id: "funny", name: "Funny" },
+  { id: "smooth", name: "Smooth" },
+  { id: "flirty", name: "Dirty & Flirty" },
+  { id: "ghanaian-pidgin", name: "Ghanaian Pidgin" },
 ];
 
 export default function PickupLines() {
@@ -63,7 +63,7 @@ export default function PickupLines() {
     <div className="pickup-orb pickup-orb-two" aria-hidden="true" />
     <div className="pickup-content">
       <header className="pickup-heading">
-        <h1>Pick up lines</h1>
+        <h1>THE RIZZ ROOM</h1>
         <p className="pickup-subtitle">A little charm, made personal. Pick a vibe and we’ll dream up five fresh lines for you.</p>
       </header>
 
@@ -77,7 +77,7 @@ export default function PickupLines() {
               className={`pickup-style-option${style === item.id ? " selected" : ""}`}
               aria-pressed={style === item.id}
               onClick={() => setStyle(item.id)}
-            ><span>{item.name}</span><small>{item.example}</small></button>)}
+            ><span>{item.name}</span></button>)}
           </div>
         </fieldset>
         <label className="pickup-context-label" htmlFor="pickup-context">A little context <span>Optional</span></label>
