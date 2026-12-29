@@ -1,0 +1,88 @@
+.pickup-page {
+  position: relative;
+  isolation: isolate;
+  min-height: calc(100svh + 120px);
+  margin: -50px -5.5% -70px;
+  overflow: hidden;
+  padding: clamp(38px, 6vw, 76px) clamp(20px, 5vw, 68px) 48px;
+  background:
+    radial-gradient(ellipse at 80% 10%, #315c92a8 0, transparent 34%),
+    radial-gradient(ellipse at 12% 75%, #b4407b45 0, transparent 34%),
+    linear-gradient(145deg, #071b38 0%, #0a2850 52%, #102f58 100%);
+  color: #fff;
+}
+.pickup-orb { position: absolute; z-index: -1; width: 380px; aspect-ratio: 1; border: 1px solid #ffffff1c; border-radius: 50%; box-shadow: 0 0 0 35px #ffffff08, 0 0 0 80px #ffffff05; pointer-events: none; }
+.pickup-orb-one { top: -190px; right: -70px; }
+.pickup-orb-two { bottom: -230px; left: -140px; width: 460px; }
+.pickup-content { width: min(840px, 100%); margin: 0 auto; }
+.pickup-heading { max-width: 670px; margin: 0 auto 32px; text-align: center; }
+.pickup-heading-icon { display: grid; width: 48px; height: 48px; place-items: center; margin: 0 auto 17px; border: 1px solid #ffffff72; border-radius: 16px; background: #ffffff16; color: #ff88ba; box-shadow: inset 0 1px #ffffff30; backdrop-filter: blur(14px); }
+.pickup-eyebrow { margin: 0; color: #f1bfd7; font-size: .67rem; font-weight: 800; letter-spacing: .18em; line-height: 1.6; }
+.pickup-heading h1 { margin: 9px 0; color: #fff !important; font-family: var(--serif); font-size: clamp(2.4rem, 5vw, 3.9rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.06; }
+.pickup-subtitle { max-width: 560px; margin: 0 auto; color: #e0e9f5; font-size: .98rem; line-height: 1.75; }
+.pickup-controls, .pickup-results { border: 1px solid #ffffff7a; border-radius: 24px; background: linear-gradient(145deg, #ffffff1b, #ffffff0c); box-shadow: inset 0 1px #ffffff26, 0 20px 60px #020b1a2e; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.pickup-controls { padding: clamp(20px, 4vw, 32px); }
+.pickup-style-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pickup-style-field legend { margin-bottom: 13px; color: #fff; font-size: .9rem; font-weight: 700; }
+.pickup-style-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.pickup-style-option { display: flex; min-width: 0; min-height: 84px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; padding: 12px; border: 1px solid #ffffff74; border-radius: 17px; background: #ffffff0d; color: #fff; text-align: left; cursor: pointer; transition: border-color .18s, background .18s, transform .18s, box-shadow .18s; }
+.pickup-style-option:hover { transform: translateY(-2px); border-color: #ffacd0; background: #ffffff18; }
+.pickup-style-option.selected { border-color: #ff8ebe; background: linear-gradient(145deg, #ea6fa63d, #ffffff18); box-shadow: inset 0 1px #ffffff3b, 0 0 0 2px #ff80b527; }
+.pickup-style-option span { color: #fff; font-size: .84rem; font-weight: 700; line-height: 1.3; }
+.pickup-style-option small { color: #d8e2ef; font-size: .68rem; line-height: 1.35; }
+.pickup-context-label { display: flex; align-items: center; gap: 9px; margin: 21px 0 8px; color: #fff; font-size: .86rem; font-weight: 700; }
+.pickup-context-label span { color: #d4deed; font-size: .72rem; font-weight: 500; }
+.pickup-context { display: block; width: 100%; min-height: 66px; resize: vertical; padding: 12px 14px; border: 1px solid #ffffff75; border-radius: 16px; outline: none; background: #061a34a8; color: #fff; font-size: .88rem; line-height: 1.6; }
+.pickup-context::placeholder { color: #c0ccdc; opacity: .85; }
+.pickup-context:focus-visible { outline-color: #ff8ebe; border-color: #ff8ebe; }
+.pickup-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 17px; }
+.pickup-form-footer p { margin: 0; color: #cfdaea; font-size: .72rem; }
+.pickup-generate, .pickup-copy-all { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 9px; padding: 0 19px; border: 1px solid #ff9ac4; border-radius: 15px; background: linear-gradient(135deg, #ed6ea5, #d84887); box-shadow: inset 0 1px #ffffff52, 0 8px 25px #dd4b8c3b; color: #fff; font-size: .83rem; font-weight: 800; cursor: pointer; transition: transform .18s, filter .18s, box-shadow .18s; }
+.pickup-generate:hover:not(:disabled), .pickup-copy-all:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: inset 0 1px #ffffff52, 0 12px 30px #dd4b8c55; }
+.pickup-generate:disabled { cursor: not-allowed; filter: grayscale(.4); opacity: .65; }
+.pickup-results { margin-top: 20px; padding: clamp(20px, 4vw, 30px); }
+.pickup-results-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; }
+.pickup-results-heading h2 { margin: 4px 0 0; color: #fff !important; font-family: var(--serif); font-size: 1.65rem; font-weight: 600; }
+.pickup-usage { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #ffffff71; border-radius: 999px; background: #ffffff12; color: #f4deeb; font-size: .7rem; }
+.pickup-line-list { display: grid; gap: 10px; margin: 20px 0 0; padding: 0; list-style: none; }
+.pickup-line-list li { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 12px; min-width: 0; padding: 13px 14px; border: 1px solid #ffffff77; border-radius: 17px; background: #ffffff12; box-shadow: inset 0 1px #ffffff18; }
+.pickup-line-number { color: #ffacd0; font-size: .72rem; font-weight: 800; letter-spacing: .08em; }
+.pickup-line-list p { margin: 0; color: #fff; font-size: .91rem; line-height: 1.65; overflow-wrap: anywhere; }
+.pickup-line-list li > button { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #ffffff72; border-radius: 12px; background: #ffffff14; color: #fff; cursor: pointer; }
+.pickup-line-list li > button:hover { border-color: #ff9ac4; background: #ed6ea52b; }
+.pickup-copy-all { min-height: 40px; margin-top: 15px; padding: 0 15px; font-size: .75rem; }
+.pickup-empty { display: flex; min-height: 165px; flex-direction: column; align-items: center; justify-content: center; padding: 24px 12px 10px; text-align: center; }
+.pickup-empty > span { display: grid; width: 43px; height: 43px; place-items: center; border: 1px solid #ffffff70; border-radius: 15px; background: #ffffff15; color: #ff9ac4; }
+.pickup-empty p { margin: 12px 0 4px; color: #fff; font-size: .9rem; font-weight: 700; }
+.pickup-empty small { max-width: 390px; color: #d4deed; font-size: .76rem; line-height: 1.6; }
+.pickup-error { margin: 16px 0 0; padding: 11px 13px; border: 1px solid #ffb2c7; border-radius: 14px; background: #a335573d; color: #fff; font-size: .82rem; line-height: 1.55; }
+.pickup-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 15px; color: #d4deed; font-size: .68rem; line-height: 1.55; }
+.pickup-footer span { display: inline-flex; align-items: center; gap: 7px; }
+.pickup-footer span:first-child svg { flex: 0 0 auto; color: #ff9ac4; }
+.pickup-spin { animation: pickup-spin 1s linear infinite; }
+@keyframes pickup-spin { to { transform: rotate(360deg); } }
+@media (max-width: 1100px) {
+  .pickup-style-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .pickup-page { min-height: calc(100svh + 80px); margin: -28px -5.5% -55px; padding: 42px 18px 34px; }
+  .pickup-heading { margin-bottom: 24px; }
+  .pickup-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pickup-style-option { min-height: 72px; }
+  .pickup-style-option:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .pickup-page { margin-right: -18px; margin-left: -18px; padding-right: 14px; padding-left: 14px; }
+  .pickup-controls, .pickup-results { border-radius: 20px; }
+  .pickup-style-grid { gap: 8px; }
+  .pickup-style-option { padding: 10px; }
+  .pickup-form-footer { align-items: stretch; flex-direction: column; }
+  .pickup-form-footer p { text-align: right; }
+  .pickup-generate { width: 100%; }
+  .pickup-results-heading { align-items: flex-start; flex-direction: column; }
+  .pickup-line-list li { grid-template-columns: 27px minmax(0, 1fr) 34px; gap: 8px; padding: 11px 10px; }
+  .pickup-line-list li > button { width: 33px; height: 33px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pickup-page *, .pickup-page *::before, .pickup-page *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

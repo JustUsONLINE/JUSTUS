@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: justus-pickup-line-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.12.0
+      - key: NODE_ENV
+        value: production
+      - key: DAILY_GENERATION_LIMIT
+        value: "5"
+      - key: FRONTEND_ORIGINS
+        value: https://justusgh.online,https://www.justusgh.online,https://just-us-667d9.web.app
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_BASE64
+        sync: false

@@ -15,6 +15,9 @@ service cloud.firestore {
     function reservationDoc(slug) {
       return /databases/$(database)/documents/slugReservations/$(slug);
     }
+    match /aiUsage/{userId} {
+      allow read, write: if false;
+    }
     function validProposal(data) {
       return data.get("experienceType", "romance") in ["romance", "apology", "birthday", "closure", "page"]
         && data.get("suspenseMode", "quick") in ["quick", "three-step"]

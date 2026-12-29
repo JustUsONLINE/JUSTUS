@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Copy, ExternalLink, Heart,
   KeyRound, LayoutDashboard, LoaderCircle, LogOut, Menu, Plus, Search, Settings,
-  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode,
+  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Sparkles,
 } from "lucide-react";
 import { onAuthStateChanged, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
@@ -18,6 +18,7 @@ import { ChatLauncher } from "./LiveChat";
 import QRCodeDialog from "./QRCodeDialog";
 const ProposalExperience = lazy(() => import("./ProposalExperience"));
 const Wizard = lazy(() => import("./Wizard"));
+const PickupLines = lazy(() => import("./PickupLines"));
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -37,6 +38,7 @@ export default function App() {
     <Route path="/apologies" element={user ? <Dashboard user={user} active="Apologies" experienceFilter="apology" /> : <Navigate to="/login" replace />} />
     <Route path="/birthdays" element={user ? <Dashboard user={user} active="Birthdays" experienceFilter="birthday" /> : <Navigate to="/login" replace />} />
     <Route path="/breakup" element={user ? <Dashboard user={user} active="Breakup" experienceFilter="closure" /> : <Navigate to="/login" replace />} />
+    <Route path="/pickup-lines" element={user ? <PickupLinesPage user={user} /> : <Navigate to="/login" replace />} />
     <Route path="/pages" element={user ? <Dashboard user={user} active="Pages" experienceFilter="page" /> : <Navigate to="/login" replace />} />
     <Route path="/templates" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/templates/:themeId" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
@@ -344,12 +346,16 @@ function DashboardShell({ user, active, children }: { user: User; active: string
     { label: "Apologies", to: "/apologies", icon: <MessageCircleHeart size={17} /> },
     { label: "Birthdays", to: "/birthdays", icon: <Heart size={17} /> },
     { label: "Breakup", to: "/breakup", icon: <ArrowRight size={17} /> },
+    { label: "Pick up lines", to: "/pickup-lines", icon: <Sparkles size={17} /> },
     { label: "Pages", to: "/pages", icon: <FilePlus2 size={17} /> },
     { label: "Analytics", to: "/analytics", icon: <ChartNoAxesColumn size={17} /> },
     { label: "Account settings", to: "/settings", icon: <Settings size={17} /> },
   ];
   const navLink = (link: typeof links[number]) => <Link key={link.label} to={link.to} onClick={() => setMobileOpen(false)} className={`${active === link.label ? "active" : ""} ${link.label === "Proposal" ? "create-nav" : ""}`}>{link.icon}{link.label}</Link>;
-  return <div className="dashboard-layout">{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation"><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><nav>{links.slice(0, 6).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(6).map(navLink)}</nav><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
+  return <div className="dashboard-layout">{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation"><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
+}
+function PickupLinesPage({ user }: { user: User }) {
+  return <DashboardShell user={user} active="Pick up lines"><PickupLines /></DashboardShell>;
 }
 function AnalyticsPage({ user }: { user: User }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);

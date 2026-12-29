@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { createApp } from "../src/app.js";
+
+const servers = new Set();
+const origin = "https://justusgh.online";
+
+afterEach(async () => {
+  await Promise.all([...servers].map((server) => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  })));
+  servers.clear();
+});
+
+async function createHarness({
+  allowedOrigins = new Set([origin]),
+  limit = 5,
+  openaiFailure = false,
+  refundFailure = false,
+  authFailure = false,
+} = {}) {
+  const state = { used: 0, reserves: 0, refunds: 0, openaiCalls: 0, model: null };
+  const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
+  const app = createApp({
+    adminAuth: {
+      async verifyIdToken(token) {
+        if (authFailure) throw new Error("Firebase unavailable");
+        if (token !== "valid-token") {
+          const error = new Error("invalid token");
+          error.code = "auth/invalid-id-token";
+          throw error;
+        }
+        return { uid: "user-1" };
+      },
+    },
+    usageStore: {
+      async get() { return usage(); },
+      async reserve() {
+        state.reserves += 1;
+        if (state.used >= limit) return { allowed: false, usage: usage() };
+        state.used += 1;
+        return { allowed: true, usage: usage() };
+      },
+      async refund() {
+        state.refunds += 1;
+        if (refundFailure) throw new Error("Firestore unavailable");
+        state.used -= 1;
+      },
+    },
+    openai: {
+      responses: {
+        async create(options) {
+          state.openaiCalls += 1;
+          state.model = options.model;
+          if (openaiFailure) throw new Error("upstream unavailable");
+          return { output_text: JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] }) };
+        },
+      },
+    },
+    model: "test-model",
+    allowedOrigins,
+    dailyLimit: limit,
+    logger: { error() {} },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  servers.add(server);
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const request = (path, options = {}) => fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      ...(options.auth ? { Authorization: `Bearer ${options.auth}` } : {}),
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+    },
+  });
+  return { state, request };
+}
+
+test("health endpoint is public", async () => {
+  const { request } = await createHarness();
+  const response = await request("/health");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, service: "pickup-line-generator" });
+});
+
+test("usage endpoint requires a verified Firebase token", async () => {
+  const { request } = await createHarness();
+  assert.equal((await request("/api/usage")).status, 401);
+  assert.equal((await request("/api/usage", { auth: "invalid" })).status, 401);
+  const response = await request("/api/usage", { auth: "valid-token" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).usage.limit, 5);
+});
+
+test("Firebase verification outages are reported as service errors", async () => {
+  const { request } = await createHarness({ authFailure: true });
+  assert.equal((await request("/api/usage", { auth: "valid-token" })).status, 503);
+});
+
+test("generation returns five lines and charges one generation", async () => {
+  const { request, state } = await createHarness();
+  const response = await request("/api/generate", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "romantic", context: "They love books" }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.lines.length, 5);
+  assert.equal(result.usage.used, 1);
+  assert.equal(state.model, "test-model");
+  assert.equal(state.openaiCalls, 1);
+});
+
+test("invalid styles and oversized context do not consume quota", async () => {
+  const { request, state } = await createHarness();
+  for (const body of [
+    { style: "unknown", context: "" },
+    { style: "funny", context: "x".repeat(121) },
+  ]) {
+    const response = await request("/api/generate", {
+      method: "POST", auth: "valid-token", body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(state.reserves, 0);
+  assert.equal(state.openaiCalls, 0);
+});
+
+test("daily limit blocks generation before calling OpenAI", async () => {
+  const { request, state } = await createHarness({ limit: 1 });
+  const send = () => request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth" }),
+  });
+  assert.equal((await send()).status, 200);
+  const blocked = await send();
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).code, "DAILY_LIMIT_REACHED");
+  assert.equal(state.openaiCalls, 1);
+});
+
+test("failed upstream generation refunds its reservation", async () => {
+  const { request, state } = await createHarness({ openaiFailure: true });
+  const response = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
+  });
+  assert.equal(response.status, 502);
+  assert.equal(state.reserves, 1);
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+});
+
+test("failed generation reports when the quota refund also fails", async () => {
+  const { request, state } = await createHarness({ openaiFailure: true, refundFailure: true });
+  const response = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "cheesy" }),
+  });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /could not be restored automatically/);
+  assert.equal(state.refunds, 1);
+});
+
+test("requests from origins outside the exact allowlist are rejected", async () => {
+  const { request } = await createHarness();
+  const response = await request("/api/usage", {
+    auth: "valid-token",
+    headers: { Origin: "https://attacker.example" },
+  });
+  assert.equal(response.status, 403);
+});

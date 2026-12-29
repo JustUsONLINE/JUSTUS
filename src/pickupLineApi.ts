@@ -1,0 +1,43 @@
+import { auth } from "./firebase";
+
+export type PickupLineStyle = "romantic" | "funny" | "smooth" | "cheesy" | "ghanaian-pidgin";
+export type PickupUsage = { used: number; limit: number; remaining: number; resetAt: string };
+type PickupResponse = { lines: string[]; usage: PickupUsage };
+
+const apiBase = import.meta.env.VITE_PICKUP_API_URL?.trim().replace(/\/+$/, "");
+
+export class PickupLineApiError extends Error {
+  constructor(message: string, readonly status: number, readonly usage?: PickupUsage) {
+    super(message);
+    this.name = "PickupLineApiError";
+  }
+}
+
+async function request<T>(path: string, body?: Record<string, string>): Promise<T> {
+  if (!apiBase) throw new Error("Pickup lines are not configured yet. Please try again later.");
+  const user = auth?.currentUser;
+  if (!user) throw new Error("Sign in to generate pickup lines.");
+  const token = await user.getIdToken();
+  const response = await fetch(`${apiBase}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(path.endsWith("/generate") ? 45_000 : 12_000),
+  });
+  const result = await response.json() as Partial<PickupResponse> & { error?: string };
+  if (!response.ok) {
+    throw new PickupLineApiError(result.error || "Could not reach the pickup-line service.", response.status, result.usage);
+  }
+  return result as T;
+}
+
+export function getPickupUsage() {
+  return request<{ usage: PickupUsage }>("/api/usage");
+}
+
+export function generatePickupLines(style: PickupLineStyle, context: string) {
+  return request<PickupResponse>("/api/generate", { style, context });
+}
