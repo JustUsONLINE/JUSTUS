@@ -363,7 +363,7 @@ test("separate generations do not repeat a library line for the same user", asyn
   assert.equal(state.historySaved.length, 6);
 });
 
-test("library exhaustion returns a clear error and refunds free access", async () => {
+test("library exhaustion returns actionable conflict and refunds free access", async () => {
   const repeated = [
     { text: "The moon kept a place for you.", style: "romantic" },
     { text: "You make the stars look like they are trying too hard.", style: "romantic" },
@@ -378,8 +378,10 @@ test("library exhaustion returns a clear error and refunds free access", async (
     auth: "valid-token",
     body: JSON.stringify({ style: "romantic" }),
   });
-  assert.equal(response.status, 502);
-  assert.match((await response.json()).error, /unused lines/i);
+  assert.equal(response.status, 409);
+  const result = await response.json();
+  assert.match(result.error, /fewer than three active lines/i);
+  assert.match(result.error, /production Admin/);
   assert.equal(state.modelCalls, 0);
   assert.equal(state.refunds, 0);
   assert.equal(state.replyUsed, 0);

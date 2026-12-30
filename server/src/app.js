@@ -454,7 +454,7 @@ export function createApp({
         }
         const lines = await lineLibraryStore.selectFresh(req.user.uid, body.style, 3, body.context?.trim() || "");
         if (!lines) {
-          const error = new Error("There aren’t three unused lines in this style yet. Please try another style or check back after more lines are added.");
+          const error = new Error("There are fewer than three active lines in this style that you haven’t generated before. Check the production Admin → Line library, activate existing lines, or import more unique lines in this style.");
           error.code = "LINE_LIBRARY_EXHAUSTED";
           throw error;
         }
@@ -556,7 +556,10 @@ export function createApp({
                 ? { code: "GEMINI_REQUEST_ERROR", error: "Gemini rejected the request. Check that GEMINI_MODEL is available to your API key and supports JSON output." }
                 : { code: "GENERATION_FAILED", error: `The ${contentType} couldn’t be generated right now. Please try again.` };
       const retryableProviderLimit = providerStatus === 429 || error?.code === "GEMINI_NOT_CONFIGURED";
-      res.status(timedOut && refunded ? 504 : retryableProviderLimit && refunded ? 503 : refunded ? 502 : 503).json({
+      const status = error?.code === "LINE_LIBRARY_EXHAUSTED"
+        ? 409
+        : timedOut && refunded ? 504 : retryableProviderLimit && refunded ? 503 : refunded ? 502 : 503;
+      res.status(status).json({
         ...providerFailure,
         ...(refunded ? {} : {
           error: `${providerFailure.error} Your daily allowance could not be restored automatically; please contact support if your remaining count looks incorrect.`,
