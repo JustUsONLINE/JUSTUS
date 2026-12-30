@@ -2,7 +2,6 @@ import cors from "cors";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { parseCsv } from "./csv.js";
 
 const styles = new Set(["romantic", "funny", "smooth", "flirty", "ghanaian-pidgin"]);
 const styleDescriptions = {
@@ -253,16 +252,21 @@ export function createApp({
   });
 
   app.post("/api/admin/lines/import", async (req, res) => {
-    if (!req.body || Object.keys(req.body).length !== 1 || typeof req.body.csv !== "string"
-      || req.body.csv.length > 450_000) {
-      res.status(400).json({ error: "Upload a CSV file under 450 KB." });
+    if (!req.body || Object.keys(req.body).length !== 2 || typeof req.body.text !== "string"
+      || typeof req.body.style !== "string" || req.body.text.length > 450_000) {
+      res.status(400).json({ error: "Provide plain text and one valid style. Text uploads must be under 450 KB." });
       return;
     }
-    let entries;
-    try {
-      entries = parseCsv(req.body.csv);
-    } catch (error) {
-      res.status(400).json({ error: error.message });
+    const style = req.body.style.trim();
+    if (!styles.has(style)) {
+      res.status(400).json({ error: "Choose a valid pickup-line style." });
+      return;
+    }
+    const entries = req.body.text.replace(/^\uFEFF/, "").split(/\r\n?|\n/)
+      .map((text, index) => ({ text: text.trim(), style, tags: [], lineNumber: index + 1 }))
+      .filter((entry) => entry.text.length);
+    if (!entries.length) {
+      res.status(400).json({ error: "Add at least one pickup line, with each line on its own row." });
       return;
     }
     if (entries.length > 2_000) {
@@ -272,20 +276,13 @@ export function createApp({
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index];
       if (!entry.text || entry.text.length > 300) {
-        res.status(400).json({ error: `CSV row ${index + 2} needs a line between 1 and 300 characters.` });
-        return;
-      }
-      if (!styles.has(entry.style)) {
-        res.status(400).json({ error: `CSV row ${index + 2} has an unsupported style.` });
-        return;
-      }
-      if (entry.tags.length > 8 || entry.tags.some((tag) => tag.length > 40)) {
-        res.status(400).json({ error: `CSV row ${index + 2} may have up to 8 tags, each no longer than 40 characters.` });
+        res.status(400).json({ error: `Text line ${entry.lineNumber} must be between 1 and 300 characters.` });
         return;
       }
     }
+    const lines = entries.map(({ text, style: lineStyle, tags }) => ({ text, style: lineStyle, tags }));
     try {
-      res.json(await lineLibraryStore.importLines(entries, req.user.uid));
+      res.json(await lineLibraryStore.importLines(lines, req.user.uid));
     } catch (error) {
       logger.error("Could not import pickup lines.", error);
       res.status(503).json({ error: "The line library could not be updated. Please retry the import." });

@@ -5,7 +5,7 @@ import {
   KeyRound, LayoutDashboard, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, Search, Settings,
   FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Cake, Quote,
 } from "lucide-react";
-import { onAuthStateChanged, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
+import { onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
 import {
   fetchAnalytics, fetchOwnedProposal, fetchProposals, fetchPublicProposal, fetchSubscription, fetchSubscriptionUsage, fetchUserPhoneNumber, googleLogin, login, logout, register, removeProposal,
@@ -523,6 +523,7 @@ function SettingsPage({ user }: { user: User }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const showAdminLink = user.email?.toLocaleLowerCase("en") === "fotsiemmanuel397@gmail.com";
   useEffect(() => {
@@ -560,6 +561,17 @@ function SettingsPage({ user }: { user: User }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save your settings."); }
     finally { setBusy(false); }
   };
+  const resendVerification = async () => {
+    setVerificationBusy(true); setError(""); setNotice("");
+    try {
+      await sendEmailVerification(user);
+      setNotice(`Verification email sent to ${user.email}. Check your inbox and spam folder, then open the link to verify your email.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not send the verification email. Please try again.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  };
   const currentPlan = subscription && isSubscriptionActive(subscription) ? activePlan(subscription) : null;
   const hasQueuedPlan = subscription?.queuedPlan
     && subscription.queuedPlan.expiresAt.toMillis() > Date.now()
@@ -580,7 +592,7 @@ function SettingsPage({ user }: { user: User }) {
       </div>
       <Link className="button-primary" to="/plans">{currentPlan ? "View plans" : "Explore packages"} <ArrowRight size={15} /></Link>
     </section>
-    <form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label><label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button>{showAdminLink && <Link className="admin-settings-link" to="/admin"><LockKeyhole size={16} /> Open admin portal <ArrowRight size={15} /></Link>}</form>
+    <form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label>{!user.emailVerified && <div className="verification-action"><p>Your email address is not verified yet.</p><button type="button" className="button-secondary" onClick={() => void resendVerification()} disabled={verificationBusy}>{verificationBusy && <LoaderCircle size={15} className="spin" />} Resend verification email</button></div>}<label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button>{showAdminLink && <Link className="admin-settings-link" to="/admin"><LockKeyhole size={16} /> Open admin portal <ArrowRight size={15} /></Link>}</form>
   </div></div></DashboardShell>;
 }
 function PublicProposal() {

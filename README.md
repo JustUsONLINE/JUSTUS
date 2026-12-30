@@ -58,7 +58,7 @@ The signed-in `/admin` portal is backed by the Render API and Firebase Admin SDK
 
 Normal proposal lists expose metadata only, not proposal text. Admins can reveal the text associated with a submitted user report for review, then take down its public link while preserving the owner's draft. Private chat messages are not exposed. Payment records are read-only in JustUs; issue refunds through Paystack.
 
-For the Rizz Room library, upload a CSV from the portal with required columns `text,style` and optional `tags` (separate multiple tags with `|`). Supported styles are `romantic`, `funny`, `smooth`, `flirty`, and `ghanaian-pidgin`. Exact normalized duplicates are skipped. Keep each line original and only upload content you have permission to use.
+For the Rizz Room library, paste lines into the admin portal or upload a plain-text file with one line per row, then choose the style for that batch: `romantic`, `funny`, `smooth`, `flirty`, or `ghanaian-pidgin`. Imports accept up to 2,000 lines per batch, each up to 300 characters. Exact normalized duplicates are skipped. Keep each line original and only upload content you have permission to use.
 
 ## Pickup-line generator API
 

@@ -45,7 +45,11 @@ export default function AdminPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const [csv, setCsv] = useState("");
+  const [lineText, setLineText] = useState("");
+  const [uploadStyle, setUploadStyle] = useState("romantic");
+  const textLines = lineText.split(/\r\n?|\n/).filter((line) => line.trim());
+  const textLineCount = textLines.length;
+  const textLinesOverLimit = textLines.some((line) => line.trim().length > 300);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +62,7 @@ export default function AdminPage() {
           : tab === "proposals" ? "/api/admin/proposals"
             : tab === "reports" ? "/api/admin/reports"
               : `/api/admin/lines${libraryStyle ? `?style=${encodeURIComponent(libraryStyle)}` : ""}`;
-    getPickupApi<Overview | Page<UserRow> | Page<PaymentRow> | Page<ProposalRow> | Page<ReportRow> | Page<LibraryRow>>(path)
+    getPickupApi<Overview | Page<UserRow> | Page<PaymentRow> | Page<ProposalRow> | Page<ReportRow> | Page<LibraryRow>>(path, true)
       .then((result) => {
         if (!active) return;
         setAuthorized(true);
@@ -202,15 +206,15 @@ export default function AdminPage() {
     }
   };
 
-  const importCsv = async () => {
-    if (!csv) return;
+  const importLines = async () => {
+    if (!textLineCount) return;
     setUploading(true);
     setError("");
     setNotice("");
     try {
-      const result = await requestPickupApi<{ inserted: number; duplicates: number }>("/api/admin/lines/import", { csv });
+      const result = await requestPickupApi<{ inserted: number; duplicates: number }>("/api/admin/lines/import", { text: lineText, style: uploadStyle });
       setNotice(`${result.inserted} lines added · ${result.duplicates} duplicates skipped.`);
-      setCsv("");
+      setLineText("");
       setRefresh((value) => value + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not import the line library.");
@@ -327,24 +331,17 @@ export default function AdminPage() {
       {tab === "library" && <section className="admin-library-layout">
         <section className="admin-panel admin-glass admin-upload-panel">
           <h2><Heart size={19} /> Feed the Rizz Room library</h2>
-          <p>Upload original lines as a CSV. Required columns are <code>text,style</code>; optionally add <code>tags</code> separated with |. Accepted styles: {styles.map(titleCase).join(", ")}.</p>
-          <button type="button" className="admin-template-button" onClick={() => {
-            const template = "text,style,tags\r\n\"The moon kept a place for you.\",romantic,poetic|first-message\r\n";
-            const url = URL.createObjectURL(new Blob([template], { type: "text/csv" }));
-            const anchor = document.createElement("a");
-            anchor.href = url;
-            anchor.download = "justus-rizz-lines-template.csv";
-            anchor.click();
-            URL.revokeObjectURL(url);
-          }}>Download CSV template</button>
-          <label className="admin-file-field">Choose CSV<input type="file" accept=".csv,text/csv" onChange={(event) => {
+          <p>Paste or upload a plain-text file with one original pickup line per row. Choose the style that applies to every line in this batch. You can import up to 2,000 lines at a time.</p>
+          <label className="admin-upload-style">Style for these lines<select value={uploadStyle} onChange={(event) => setUploadStyle(event.target.value)}>{styles.map((style) => <option key={style} value={style}>{titleCase(style)}</option>)}</select></label>
+          <label className="admin-file-field">Upload a text file<input type="file" accept=".txt,text/plain" onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            if (file.size > 450_000) { setError("Choose a CSV file under 450 KB."); return; }
-            file.text().then(setCsv).catch(() => setError("Could not read that CSV file."));
+            if (file.size > 450_000) { setError("Choose a text file under 450 KB."); return; }
+            file.text().then(setLineText).catch(() => setError("Could not read that text file."));
           }} /></label>
-          {csv && <p className="admin-csv-ready">{csv.split(/\r?\n/).filter((line) => line.trim()).length - 1} CSV rows ready to review.</p>}
-          <button type="button" className="admin-pink-button" disabled={!csv || uploading} onClick={() => void importCsv()}>{uploading ? <LoaderCircle size={16} className="admin-spin" /> : null} Import lines</button>
+          <label className="admin-lines-input">Pickup lines<textarea value={lineText} onChange={(event) => setLineText(event.target.value)} rows={8} maxLength={450_000} placeholder={"The moon kept a place for you.\nYour smile just won the room."} /></label>
+          {textLineCount > 0 && <p className="admin-upload-ready">{textLineCount} {textLineCount === 1 ? "line" : "lines"} ready to import. Each line can be up to 300 characters; batches can contain up to 2,000 lines.</p>}
+          <button type="button" className="admin-pink-button" disabled={!textLineCount || textLineCount > 2_000 || textLinesOverLimit || uploading} onClick={() => void importLines()}>{uploading ? <LoaderCircle size={16} className="admin-spin" /> : null} Import lines</button>
           <p className="admin-privacy-note-text">Duplicate lines are skipped. Each user gets a line at most once; when a style runs out of unused entries, generation stops and refunds that attempt. Follow-up replies still use Gemini.</p>
         </section>
 

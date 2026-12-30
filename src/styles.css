@@ -238,6 +238,9 @@ button:disabled { opacity: .63; cursor: wait !important; }
 .analytics-empty { padding: 20px; color: #8b7f80; font-size: 11px; }.privacy-footnote { margin-top: 16px; color: #96898a; font-size: 10px; }
 .settings-card { max-width: 550px; display: flex; flex-direction: column; gap: 18px; padding: 23px; border: 1px solid #eee7e3; background: white; }
 .settings-card .button-primary { align-self: flex-start; min-height: 42px; font-size: 11px; }.settings-card input:disabled { background: #faf7f5; color: #9c9192; }
+.verification-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.verification-action p { flex-basis: 100%; margin: 0; color: #435b70; font-size: 11px; line-height: 1.5; }
+.verification-action .button-secondary { min-height: 38px; padding: 0 14px; border-radius: 12px; font-size: 11px; }
 .admin-page { max-width: 980px; margin: 0 auto; padding: 50px 5%; }.admin-page > .text-back { margin-bottom: 38px; }.admin-page h1 { margin: 8px 0 26px; font-size: 40px; }
 
 /* Proposal creation */

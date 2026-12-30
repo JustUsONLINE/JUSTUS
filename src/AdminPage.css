@@ -138,7 +138,7 @@
 .admin-template-button { display: inline-flex; padding: 10px 13px; border-radius: 12px; font-size: 12px; }
 .admin-file-field { display: grid; gap: 8px; margin: 19px 0 12px; color: #e3e9fb; font-size: 13px; }
 .admin-file-field input { width: 100%; padding: 11px; border: 1px dashed rgba(255, 255, 255, .32); border-radius: 13px; color: #e3e9fb; background: rgba(3, 11, 27, .22); }
-.admin-csv-ready { color: #d7ffe8 !important; }
+.admin-upload-ready { color: #d7ffe8 !important; }
 .admin-pink-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 17px; border: 0; border-radius: 99px; color: white; background: linear-gradient(135deg, #ff75ae, #dc3d85); box-shadow: 0 9px 22px rgba(220, 61, 133, .28); font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
 .admin-pink-button:disabled { opacity: .55; cursor: not-allowed; }
 .admin-privacy-note-text { margin: 19px 0 0; color: #c4cde4 !important; font-size: 11px !important; }
@@ -292,7 +292,20 @@
 .admin-template-button { padding: 11px 14px; border-radius: 11px; }
 .admin-file-field { color: #294967; }
 .admin-file-field input { border-color: rgba(21, 58, 96, .35); color: #294967; background: rgba(255, 255, 255, .64); }
-.admin-csv-ready { color: #24583d !important; }
+.admin-upload-style, .admin-lines-input { display: grid; gap: 8px; margin: 15px 0; color: #294967; font-size: 13px; }
+.admin-upload-style select, .admin-lines-input textarea {
+  width: 100%;
+  border: 1px solid rgba(21, 58, 96, .25);
+  border-radius: 12px;
+  color: #183754;
+  background: rgba(255, 255, 255, .76);
+  font: inherit;
+}
+.admin-upload-style select { min-height: 42px; padding: 0 12px; }
+.admin-lines-input textarea { min-height: 170px; padding: 12px; resize: vertical; line-height: 1.55; }
+.admin-lines-input textarea::placeholder { color: #8193a3; }
+.admin-upload-style select:focus, .admin-lines-input textarea:focus { outline: 2px solid #e36f9d; outline-offset: 2px; }
+.admin-upload-ready { color: #24583d !important; }
 .admin-pink-button {
   border: 1px solid rgba(17, 48, 82, .55);
   color: #102e50;

@@ -26,7 +26,7 @@ async function createHarness({
   adminEmails = new Set(),
   authUser = { uid: "user-1", email: "user@example.com", email_verified: false },
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [] };
+  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [], importedLines: [] };
   const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
   const normalize = (line) => line.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("en")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
@@ -123,7 +123,7 @@ async function createHarness({
         return null;
       },
       async list() { return { items: [], nextCursor: null }; },
-      async importLines(entries) { return { inserted: entries.length, duplicates: 0 }; },
+      async importLines(entries) { state.importedLines.push(...entries); return { inserted: entries.length, duplicates: 0 }; },
       async setActive() { return true; },
     },
     adminStore: {
@@ -261,26 +261,54 @@ test("only the verified matching admin email is authorized", async () => {
   assert.equal((await authorized.request("/api/admin/overview", { auth: "valid-token" })).status, 200);
 });
 
-test("admin line import validates the CSV and style before storage", async () => {
-  const { request } = await createHarness({
+test("admin line text import validates style and rows before storage", async () => {
+  const { request, state } = await createHarness({
     adminEmails: new Set(["user@example.com"]),
     authUser: { uid: "user-1", email: "user@example.com", email_verified: true },
   });
   const invalid = await request("/api/admin/lines/import", {
     method: "POST",
     auth: "valid-token",
-    body: JSON.stringify({ csv: "text,style\nA line,unknown" }),
+    body: JSON.stringify({ text: "A line", style: "unknown" }),
   });
   assert.equal(invalid.status, 400);
-  assert.match((await invalid.json()).error, /unsupported style/i);
+  assert.match((await invalid.json()).error, /valid pickup-line style/i);
 
   const valid = await request("/api/admin/lines/import", {
     method: "POST",
     auth: "valid-token",
-    body: JSON.stringify({ csv: 'text,style,tags\n"A charming line",romantic,poetic|first message' }),
+    body: JSON.stringify({ text: "  A charming line  \n\nAnother charming line\n", style: "romantic" }),
   });
   assert.equal(valid.status, 200);
-  assert.deepEqual(await valid.json(), { inserted: 1, duplicates: 0 });
+  assert.deepEqual(await valid.json(), { inserted: 2, duplicates: 0 });
+  assert.deepEqual(state.importedLines, [
+    { text: "A charming line", style: "romantic", tags: [] },
+    { text: "Another charming line", style: "romantic", tags: [] },
+  ]);
+
+  const empty = await request("/api/admin/lines/import", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ text: "\n  \n", style: "romantic" }),
+  });
+  assert.equal(empty.status, 400);
+  assert.match((await empty.json()).error, /at least one pickup line/i);
+
+  const tooLong = await request("/api/admin/lines/import", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ text: "x".repeat(301), style: "romantic" }),
+  });
+  assert.equal(tooLong.status, 400);
+  assert.match((await tooLong.json()).error, /between 1 and 300 characters/i);
+
+  const tooMany = await request("/api/admin/lines/import", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ text: Array.from({ length: 2_001 }, () => "A line").join("\n"), style: "romantic" }),
+  });
+  assert.equal(tooMany.status, 400);
+  assert.match((await tooMany.json()).error, /no more than 2,000 lines/i);
 
   const review = await request("/api/admin/reports/report-1/review", {
     method: "POST",
