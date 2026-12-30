@@ -7,7 +7,8 @@ type PickupResponse = { lines: string[]; usage: PickupUsage };
 type PickupFollowUpResponse = { line: string; usage: PickupUsage };
 type PickupUsageResponse = { usage: PickupUsage; access: PickupAccess };
 
-const apiBase = import.meta.env.VITE_PICKUP_API_URL?.trim().replace(/\/+$/, "");
+const configuredApiBase = import.meta.env.VITE_PICKUP_API_URL?.trim().replace(/\/+$/, "");
+const apiBase = configuredApiBase || (import.meta.env.PROD ? "https://justus-pickup-line-api.onrender.com" : "");
 
 export class PickupLineApiError extends Error {
   constructor(message: string, readonly status: number, readonly usage?: PickupUsage) {
