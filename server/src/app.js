@@ -243,6 +243,17 @@ export function createApp({ adminAuth, usageStore, accessStore, billingService, 
       const content = await aiClient.generateContent({
         model,
         prompt,
+        responseSchema: kind === "lines"
+          ? {
+            type: "OBJECT",
+            properties: { lines: { type: "ARRAY", items: { type: "STRING" } } },
+            required: ["lines"],
+          }
+          : {
+            type: "OBJECT",
+            properties: { line: { type: "STRING" } },
+            required: ["line"],
+          },
         signal: AbortSignal.timeout(GENERATION_TIMEOUT_MS),
       });
       const parsed = JSON.parse(content);

@@ -54,3 +54,27 @@ test("Gemini client reports candidate finish reason when it returns no text", as
     (error) => error.code === "GEMINI_EMPTY_RESPONSE" && error.message.includes("MAX_TOKENS"),
   );
 });
+
+test("Gemini client uses the follow-up response schema when supplied", async () => {
+  let requestOptions;
+  const client = createGeminiClient({
+    apiKey: "test-gemini-key",
+    fetchImpl: async (_url, options) => {
+      requestOptions = options;
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: '{"line":"A lovely reply."}' }] } }],
+      });
+    },
+  });
+  const responseSchema = {
+    type: "OBJECT",
+    properties: { line: { type: "STRING" } },
+    required: ["line"],
+  };
+  await client.generateContent({
+    model: "gemini-helium",
+    prompt: "Write a follow-up",
+    responseSchema,
+  });
+  assert.deepEqual(JSON.parse(requestOptions.body).generationConfig.responseSchema, responseSchema);
+});

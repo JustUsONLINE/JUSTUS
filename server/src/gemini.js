@@ -1,7 +1,14 @@
 export function createGeminiClient({ apiKey, fetchImpl = fetch }) {
   return {
-    async generateContent({ model, prompt, signal }) {
+    async generateContent({ model, prompt, responseSchema, signal }) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const schema = responseSchema || {
+        type: "OBJECT",
+        properties: {
+          lines: { type: "ARRAY", items: { type: "STRING" } },
+        },
+        required: ["lines"],
+      };
       const response = await fetchImpl(endpoint, {
         method: "POST",
         headers: {
@@ -13,13 +20,7 @@ export function createGeminiClient({ apiKey, fetchImpl = fetch }) {
           generationConfig: {
             maxOutputTokens: 700,
             responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                lines: { type: "ARRAY", items: { type: "STRING" } },
-              },
-              required: ["lines"],
-            },
+            responseSchema: schema,
           },
         }),
         signal,

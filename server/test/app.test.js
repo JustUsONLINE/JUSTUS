@@ -155,6 +155,11 @@ test("generation returns five lines and charges one generation", async () => {
   assert.equal(state.model, "test-model");
   assert.equal(state.modelCalls, 1);
   assert.equal(state.schema.prompt.includes("exactly five"), true);
+  assert.deepEqual(state.schema.responseSchema, {
+    type: "OBJECT",
+    properties: { lines: { type: "ARRAY", items: { type: "STRING" } } },
+    required: ["lines"],
+  });
   assert.equal(state.schema.signal instanceof AbortSignal, true);
 });
 
@@ -176,6 +181,11 @@ test("follow-up generation responds to the reply and charges one generation", as
   assert.match(state.schema.prompt, /ordinary days feel like a favorite song/);
   assert.match(state.schema.prompt, /sweetest thing anyone's said/);
   assert.match(state.schema.prompt, /easy, genuine opening/i);
+  assert.deepEqual(state.schema.responseSchema, {
+    type: "OBJECT",
+    properties: { line: { type: "STRING" } },
+    required: ["line"],
+  });
   assert.equal(state.modelCalls, 1);
   assert.equal(state.accessCommits, 1);
 });
