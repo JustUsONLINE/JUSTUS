@@ -16,7 +16,7 @@ export class PickupLineApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: Record<string, string>): Promise<T> {
+async function request<T>(path: string, body?: Record<string, string | boolean | number>): Promise<T> {
   if (!apiBase) throw new Error("The JustUs API is not configured yet. Please try again later.");
   const user = auth?.currentUser;
   if (!user) throw new Error("Sign in to continue.");
@@ -52,7 +52,11 @@ export function getPickupUsage() {
   return request<PickupUsageResponse>("/api/usage");
 }
 
-export function requestPickupApi<T>(path: string, body: Record<string, string>) {
+export function getPickupApi<T>(path: string) {
+  return request<T>(path);
+}
+
+export function requestPickupApi<T>(path: string, body: Record<string, string | boolean | number>) {
   return request<T>(path, body);
 }
 

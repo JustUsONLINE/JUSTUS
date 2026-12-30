@@ -1947,3 +1947,214 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
     -webkit-backdrop-filter: blur(16px);
   }
 }
+
+.account-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 18px;
+}
+.dashboard-layout.account-settings-layout {
+  background:
+    radial-gradient(ellipse at 78% 8%, #dc6e9828 0, transparent 34%),
+    radial-gradient(ellipse at 18% 90%, #456fb52b 0, transparent 38%),
+    linear-gradient(145deg, #09152d 0%, #101d3c 52%, #0b142b 100%);
+}
+.account-settings-layout .dashboard-title-row h1 { color: #fff; }
+.account-settings-layout .dashboard-title-row h1.account-settings-title { color: #fff !important; }
+.account-settings-grid .subscription-settings-card,
+.account-settings-grid .settings-card {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #ffffffad;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #ffffffc9 0%, #ffffff8c 52%, #f3f7fba6 100%);
+  box-shadow: 0 18px 46px #20394b12, inset 0 1px 0 #ffffffed;
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+}
+.account-settings-grid .subscription-settings-card {
+  min-height: 100%;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+.account-settings-grid .subscription-settings-card > div { width: 100%; }
+.account-settings-grid .subscription-settings-card .button-primary {
+  min-height: 42px;
+  justify-content: center;
+  margin-top: auto;
+  padding: 0 20px;
+  border: 1px solid #ed9db8;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ed8eae, #dc6e98);
+  box-shadow: 0 8px 20px #d756852b, inset 0 1px 0 #ffffff70;
+  color: #fff;
+}
+.account-settings-grid .subscription-settings-card .button-primary:hover {
+  border-color: #e783a4;
+  background: linear-gradient(135deg, #e67fa2, #cf5e88);
+  box-shadow: 0 10px 24px #d7568538, inset 0 1px 0 #ffffff80;
+}
+.account-settings-grid .settings-card { align-self: stretch; }
+.account-settings-grid .settings-card input {
+  border-color: #ffffffd9;
+  border-radius: 12px;
+  background: #ffffffa8;
+  box-shadow: inset 0 1px 3px #1a30400a;
+}
+.account-settings-grid .settings-card input:disabled { background: #f1f4f7c9; }
+.account-settings-grid .settings-card .button-primary { margin-top: 2px; border-radius: 12px; }
+@media (max-width: 760px) {
+  .account-settings-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .account-settings-grid .subscription-settings-card { min-height: 0; }
+}
+
+.dashboard-sidebar,
+.dashboard-main {
+  transition: width .24s ease, margin-left .24s ease, transform .24s ease;
+}
+.dashboard-sidebar { touch-action: pan-y; }
+.sidebar-collapse-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 18px;
+  right: 13px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid #dce6ed;
+  border-radius: 10px;
+  background: #ffffffbd;
+  color: var(--navy);
+  cursor: pointer;
+}
+.sidebar-collapse-toggle:hover { background: #fff; }
+.account-settings-layout .dashboard-title-row h1 { color: #fff; }
+.account-settings-grid .subscription-plan-copy { display: grid; gap: 12px; }
+.account-settings-grid .subscription-settings-card { color: #101828; }
+.account-settings-grid .subscription-settings-card h2 {
+  margin: 0;
+  color: #101828;
+  font-family: var(--body-font);
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 750;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
+.account-settings-grid .subscription-settings-card .subscription-settings-label {
+  margin: 0;
+  color: #27364a;
+  font-size: 10px;
+  letter-spacing: .16em;
+}
+.account-settings-grid .subscription-plan-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 2px;
+}
+.account-settings-grid .subscription-plan-dates > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 13px;
+  border: 1px solid #182a401a;
+  border-radius: 13px;
+  background: #ffffff78;
+}
+.account-settings-grid .subscription-plan-dates span {
+  color: #536174;
+  font-size: 11px;
+  font-weight: 550;
+}
+.account-settings-grid .subscription-plan-dates strong {
+  color: #101828;
+  font-size: 15px;
+  font-weight: 750;
+}
+.account-settings-grid .subscription-plan-renewal,
+.account-settings-grid .subscription-plan-expired,
+.account-settings-grid .subscription-plan-queued,
+.account-settings-grid .subscription-plan-free {
+  margin: 0;
+  color: #27364a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.account-settings-grid .subscription-plan-renewal { font-weight: 650; }
+.account-settings-grid .subscription-plan-renewal span { padding: 0 3px; color: #677487; }
+.admin-settings-link {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 1px solid #294c78;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #173967, #0d2546);
+  box-shadow: 0 8px 20px #18396225, inset 0 1px #ffffff30;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.admin-settings-link:hover { background: linear-gradient(135deg, #21477b, #14335a); }
+
+@media (min-width: 761px) {
+  .dashboard-main { transition: width .24s ease, margin-left .24s ease; }
+  .dashboard-layout.sidebar-collapsed .dashboard-sidebar {
+    width: 72px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .dashboard-layout.sidebar-collapsed .dash-brand,
+  .dashboard-layout.sidebar-collapsed .sidebar-label,
+  .dashboard-layout.sidebar-collapsed .dashboard-plan-note,
+  .dashboard-layout.sidebar-collapsed .user-badge > div,
+  .dashboard-layout.sidebar-collapsed .user-badge > svg { display: none; }
+  .dashboard-layout.sidebar-collapsed .dashboard-sidebar nav { padding-top: 14px; }
+  .dashboard-layout.sidebar-collapsed .dashboard-sidebar nav a {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .dashboard-layout.sidebar-collapsed .dashboard-sidebar nav a svg { flex: 0 0 auto; }
+  .dashboard-layout.sidebar-collapsed .dashboard-sidebar nav a.create-nav { margin-right: 0; margin-left: 0; }
+  .dashboard-layout.sidebar-collapsed .user-badge { justify-content: center; padding-right: 0; padding-left: 0; }
+  .dashboard-layout.sidebar-collapsed .sign-out { justify-content: center; gap: 0; padding-right: 0; padding-left: 0; font-size: 0; }
+  .dashboard-layout.sidebar-collapsed .sign-out svg { flex: 0 0 auto; }
+  .dashboard-layout.sidebar-collapsed .dashboard-main {
+    width: min(1200px, calc(100% - 112px));
+    margin-left: 112px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sidebar-collapse-toggle { top: 13px; right: 12px; }
+  .dashboard-sidebar {
+    top: 62px;
+    bottom: 12px;
+    left: 12px;
+    width: min(300px, calc(100vw - 24px));
+    transform: translateX(calc(-100% - 24px));
+    transition: transform .24s ease;
+  }
+  .dashboard-sidebar.open { transform: translateX(0); }
+  .dashboard-layout.sidebar-collapsed .dashboard-main { width: 100%; margin-left: 0; }
+  .account-settings-grid .subscription-settings-card { gap: 19px; }
+  .account-settings-grid .subscription-settings-card h2 { font-size: 25px; }
+  .account-settings-grid .subscription-plan-dates > div { padding: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-sidebar,
+  .dashboard-main { transition: none; }
+}

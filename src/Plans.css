@@ -38,13 +38,21 @@
 .plan-choose:disabled { cursor: not-allowed; opacity: .6; }
 .plans-payment-note, .plans-free-note { max-width: 760px; margin: 18px auto 0; color: #718289; font-size: .72rem; line-height: 1.6; text-align: center; }
 .plans-free-note { margin-top: 8px; }
-.payment-return-page { display: grid; min-height: 100vh; place-items: center; padding: 22px; background: linear-gradient(150deg, #f7faf9, #eaf1f1); color: #24333a; }
-.payment-return-card { display: flex; width: min(460px, 100%); flex-direction: column; align-items: center; padding: 35px 28px; border: 1px solid #dce5e7; border-radius: 22px; background: #fff; box-shadow: 0 20px 60px #203d4612; text-align: center; }
-.payment-return-card > svg { color: #3d7568; }
-.payment-return-card h1 { margin: 16px 0 7px; color: #1b3239; font-family: var(--serif); font-size: 2rem; }
-.payment-return-card p { margin: 0 0 20px; color: #5d7077; font-size: .86rem; line-height: 1.6; }
-.payment-return-card .plan-choose { text-decoration: none; }
-.payment-retry { margin-top: 14px; border: 0; background: none; color: #3f626b; font-size: .8rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.payment-return-page { position: relative; isolation: isolate; display: grid; min-height: 100vh; overflow: hidden; place-items: center; padding: 22px; background: radial-gradient(ellipse at 14% 17%, #df4f8760, transparent 34%), radial-gradient(ellipse at 87% 82%, #405eb94d, transparent 38%), linear-gradient(145deg, #071128 0%, #101b3d 52%, #10152e 100%); color: #fff; }
+.payment-return-page::before, .payment-return-page::after { position: absolute; z-index: -1; width: 380px; height: 380px; border: 1px solid #ffffff0c; border-radius: 50%; content: ""; pointer-events: none; }
+.payment-return-page::before { top: -190px; right: -70px; box-shadow: 0 0 0 42px #ffffff08, 0 0 0 92px #ffffff05; }
+.payment-return-page::after { bottom: -230px; left: -100px; box-shadow: 0 0 0 48px #f47aa60a, 0 0 0 105px #f47aa606; }
+.payment-return-card { position: relative; display: flex; width: min(480px, 100%); flex-direction: column; align-items: center; overflow: hidden; padding: 42px 34px; border: 1px solid #ffffff35; border-radius: 28px; background: linear-gradient(145deg, #ffffff20 0%, #ffffff0d 48%, #f578a516 100%); box-shadow: 0 28px 90px #03081780, inset 0 1px 0 #ffffff35, inset 0 0 40px #f276a30a; backdrop-filter: blur(28px) saturate(145%); -webkit-backdrop-filter: blur(28px) saturate(145%); text-align: center; }
+.payment-return-card::before { position: absolute; top: -145px; right: -85px; width: 290px; height: 250px; border-radius: 50%; background: radial-gradient(ellipse, #f878a642, #d14b8916 46%, transparent 72%); content: ""; pointer-events: none; }
+.payment-return-card > * { position: relative; z-index: 1; }
+.payment-return-card > svg { color: #ff9cbd; filter: drop-shadow(0 0 16px #f879ac70); }
+.payment-return-card.is-paid { border-color: #ff9bbb75; box-shadow: 0 28px 90px #03081780, 0 0 40px #e8568a20, inset 0 1px 0 #ffffff45; }
+.payment-return-card.is-paid > svg { color: #ff9cbd; }
+.payment-return-card h1 { margin: 18px 0 9px; color: #fff; font-family: var(--serif); font-size: 2.15rem; font-weight: 600; letter-spacing: -.025em; }
+.payment-return-card p { max-width: 360px; margin: 0 0 23px; color: #f6f3fb; font-size: .9rem; line-height: 1.7; }
+.payment-return-card .plan-choose { min-height: 46px; padding: 0 18px; border-color: #f49ab7a6; background: linear-gradient(135deg, #dc6591, #b94375); box-shadow: 0 9px 25px #dc4f842e, inset 0 1px 0 #ffffff48; color: #fff; text-decoration: none; }
+.payment-return-card .plan-choose:hover { background: linear-gradient(135deg, #e2719b, #c44c7e); }
+.payment-retry { margin-top: 16px; border: 0; background: none; color: #ffd0df; font-size: .82rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .plans-spin { animation: plans-spin 1s linear infinite; }
 @keyframes plans-spin { to { transform: rotate(360deg); } }
 @media (max-width: 920px) { .plans-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }

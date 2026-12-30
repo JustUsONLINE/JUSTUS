@@ -67,6 +67,12 @@ service cloud.firestore {
     match /aiUsage/{userId} {
       allow read, write: if false;
     }
+    match /rizzLineHistory/{userId}/lines/{lineId} {
+      allow read, write: if false;
+    }
+    match /rizzLineLibrary/{lineId} {
+      allow read, write: if false;
+    }
     function validProposal(data) {
       return data.get("experienceType", "romance") in ["romance", "apology", "birthday", "closure", "page"]
         && data.get("suspenseMode", "quick") in ["quick", "three-step"]
@@ -360,10 +366,11 @@ service cloud.firestore {
     }
 
     match /proposalReports/{reportId} {
-      allow create: if request.resource.data.keys().hasOnly(["proposalId", "slug", "reason", "createdAt"])
+      allow create: if request.resource.data.keys().hasOnly(["proposalId", "slug", "reason", "status", "createdAt"])
         && request.resource.data.proposalId is string
         && request.resource.data.slug is string
         && request.resource.data.reason in ["unwanted", "harmful", "impersonation", "other"]
+        && request.resource.data.get("status", "open") == "open"
         && request.resource.data.createdAt == request.time
         && publicExperience(request.resource.data.slug, request.resource.data.proposalId);
       allow read, update, delete: if false;

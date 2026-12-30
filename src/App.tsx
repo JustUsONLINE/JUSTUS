@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Copy, ExternalLink, Heart,
-  KeyRound, LayoutDashboard, LoaderCircle, LogOut, Menu, Plus, Search, Settings,
+  ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart,
+  KeyRound, LayoutDashboard, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, Search, Settings,
   FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Cake, Quote,
 } from "lucide-react";
 import { onAuthStateChanged, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
@@ -20,6 +20,7 @@ import QRCodeDialog from "./QRCodeDialog";
 const ProposalExperience = lazy(() => import("./ProposalExperience"));
 const Wizard = lazy(() => import("./Wizard"));
 const PickupLines = lazy(() => import("./PickupLines"));
+const AdminPage = lazy(() => import("./AdminPage"));
 const PricingPage = lazy(() => import("./Plans").then((module) => ({ default: module.PricingPage })));
 const PaymentReturnPage = lazy(() => import("./Plans").then((module) => ({ default: module.PaymentReturnPage })));
 
@@ -429,8 +430,10 @@ function ExperienceEditor({ user, experienceType }: { user: User; experienceType
   </main>;
   return <Wizard userId={user.uid} userName={user.displayName || ""} experienceType={experienceType} />;
 }
-function DashboardShell({ user, active, children }: { user: User; active: string; children: React.ReactNode }) {
+function DashboardShell({ user, active, children, pageClass = "" }: { user: User; active: string; children: React.ReactNode; pageClass?: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarTouchStart = useRef<{ x: number; y: number } | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
   const [subscriptionError, setSubscriptionError] = useState("");
@@ -465,11 +468,27 @@ function DashboardShell({ user, active, children }: { user: User; active: string
     { label: "Analytics", to: "/analytics", icon: <ChartNoAxesColumn size={17} /> },
     { label: "Account settings", to: "/settings", icon: <Settings size={17} /> },
   ];
-  const navLink = (link: typeof links[number]) => <Link key={link.label} to={link.to} onClick={() => setMobileOpen(false)} className={`${active === link.label ? "active" : ""} ${link.label === "Proposal" ? "create-nav" : ""}`}>{link.icon}{link.label}</Link>;
-  return <div className="dashboard-layout">{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation"><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="dashboard-plan-note">{subscriptionLoading ? <p>Checking your plan…</p> : subscriptionError ? <p role="alert">{subscriptionError}</p> : subscription && isSubscriptionActive(subscription) ? <p><strong>{subscriptionName(subscription)}</strong><br />Access due {activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}</p> : <p>Free access includes one use of each experience type and one Rizz Room generation.</p>}<Link to="/plans">{subscription && isSubscriptionActive(subscription) ? "Plan details" : "Explore plans"} <ArrowRight size={13} /></Link></div><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
+  const navLink = (link: typeof links[number]) => <Link key={link.label} to={link.to} title={link.label} aria-label={link.label} onClick={() => setMobileOpen(false)} className={`${active === link.label ? "active" : ""} ${link.label === "Proposal" ? "create-nav" : ""}`}>{link.icon}{link.label}</Link>;
+  const onSidebarTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    const touch = event.changedTouches[0];
+    sidebarTouchStart.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const onSidebarTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
+    const start = sidebarTouchStart.current;
+    sidebarTouchStart.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    if (start.x - touch.clientX > 60 && Math.abs(start.y - touch.clientY) < Math.abs(start.x - touch.clientX)) {
+      setMobileOpen(false);
+    }
+  };
+  return <div className={`dashboard-layout${pageClass ? ` ${pageClass}` : ""}${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation" onTouchStart={onSidebarTouchStart} onTouchEnd={onSidebarTouchEnd}><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><button type="button" className="sidebar-collapse-toggle" onClick={() => {
+    if (window.matchMedia("(max-width: 760px)").matches) setMobileOpen(false);
+    else setSidebarCollapsed((value) => !value);
+  }} aria-label={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>{mobileOpen ? <X size={17} /> : sidebarCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}</button><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="dashboard-plan-note">{subscriptionLoading ? <p>Checking your plan…</p> : subscriptionError ? <p role="alert">{subscriptionError}</p> : subscription && isSubscriptionActive(subscription) ? <p><strong>{subscriptionName(subscription)}</strong><br />Access due {activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}</p> : <p>Free access includes one use of each experience type and one Rizz Room generation.</p>}<Link to="/plans">{subscription && isSubscriptionActive(subscription) ? "Plan details" : "Explore plans"} <ArrowRight size={13} /></Link></div><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
 }
 function PickupLinesPage({ user }: { user: User }) {
-  return <DashboardShell user={user} active="Pick up lines"><PickupLines /></DashboardShell>;
+  return <DashboardShell user={user} active="Pick up lines"><PickupLines userId={user.uid} /></DashboardShell>;
 }
 function AnalyticsPage({ user }: { user: User }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -505,6 +524,7 @@ function SettingsPage({ user }: { user: User }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const showAdminLink = user.emailVerified && user.email?.toLocaleLowerCase("en") === "fotsiemmanuel397@gmail.com";
   useEffect(() => {
     let active = true;
     fetchUserPhoneNumber(user.uid)
@@ -540,10 +560,28 @@ function SettingsPage({ user }: { user: User }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save your settings."); }
     finally { setBusy(false); }
   };
-  return <DashboardShell user={user} active="Account settings"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1>Account settings</h1></div></div><section className="subscription-settings-card"><div><p className="subscription-settings-label">YOUR PLAN</p><h2>{loadingSubscription ? "Checking your subscription…" : subscription && isSubscriptionActive(subscription) ? subscriptionName(subscription) : "Free access"}</h2>{!loadingSubscription && subscription && <p>{isSubscriptionActive(subscription) ? `Subscribed ${activePlan(subscription)!.startedAt.toDate().toLocaleDateString()} · due ${activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}` : `Previous plan expired ${subscription.expiresAt.toDate().toLocaleDateString()}`}</p>}{!loadingSubscription && subscription?.queuedPlan && subscription.queuedPlan.expiresAt.toMillis() > Date.now() && subscription.queuedPlan.startsAt.toMillis() > Date.now() && <p>Next: {queuedPlanName(subscription)} · starts {subscription.queuedPlan.startsAt.toDate().toLocaleDateString()} · due {subscription.queuedPlan.expiresAt.toDate().toLocaleDateString()}</p>}{!loadingSubscription && !isSubscriptionActive(subscription) && <p>One free use per experience category and one Rizz Room generation are available before subscribing.</p>}{!loadingSubscription && isSubscriptionActive(subscription) && <p>One-time payment · does not automatically renew</p>}</div><Link className="button-primary" to="/plans">{subscription && isSubscriptionActive(subscription) ? "View plans" : "Explore packages"} <ArrowRight size={15} /></Link></section><form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label><label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button></form></div></DashboardShell>;
-}
-function AdminPage() {
-  return <main className="admin-page"><Link to="/dashboard" className="text-back"><ArrowLeft size={16} /> Back to studio</Link><h1>Platform overview</h1><p className="analytics-empty">Platform-wide administration requires a server backend and is not available in the free Firebase-only setup.</p></main>;
+  const currentPlan = subscription && isSubscriptionActive(subscription) ? activePlan(subscription) : null;
+  const hasQueuedPlan = subscription?.queuedPlan
+    && subscription.queuedPlan.expiresAt.toMillis() > Date.now()
+    && subscription.queuedPlan.startsAt.toMillis() > Date.now();
+  return <DashboardShell user={user} active="Account settings" pageClass="account-settings-layout"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1 className="account-settings-title">Account settings</h1></div></div><div className="account-settings-grid">
+    <section className="subscription-settings-card">
+      <div className="subscription-plan-copy">
+        <p className="subscription-settings-label">YOUR PLAN</p>
+        <h2>{loadingSubscription ? "Checking your subscription…" : currentPlan ? subscriptionName(subscription!) : "Free access"}</h2>
+        {currentPlan && <div className="subscription-plan-dates">
+          <div><span>Subscribed</span><strong>{currentPlan.startedAt.toDate().toLocaleDateString()}</strong></div>
+          <div><span>Access due</span><strong>{currentPlan.expiresAt.toDate().toLocaleDateString()}</strong></div>
+        </div>}
+        {!loadingSubscription && subscription && !currentPlan && <p className="subscription-plan-expired">Previous plan expired {subscription.expiresAt.toDate().toLocaleDateString()}</p>}
+        {hasQueuedPlan && subscription?.queuedPlan && <p className="subscription-plan-queued">Next: {queuedPlanName(subscription)} · starts {subscription.queuedPlan.startsAt.toDate().toLocaleDateString()} · due {subscription.queuedPlan.expiresAt.toDate().toLocaleDateString()}</p>}
+        {!loadingSubscription && !currentPlan && <p className="subscription-plan-free">One free use per experience category and one Rizz Room generation are available before subscribing.</p>}
+        {currentPlan && <p className="subscription-plan-renewal">One-time payment <span>·</span> does not automatically renew</p>}
+      </div>
+      <Link className="button-primary" to="/plans">{currentPlan ? "View plans" : "Explore packages"} <ArrowRight size={15} /></Link>
+    </section>
+    <form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label><label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button>{showAdminLink && <Link className="admin-settings-link" to="/admin"><LockKeyhole size={16} /> Open admin portal <ArrowRight size={15} /></Link>}</form>
+  </div></div></DashboardShell>;
 }
 function PublicProposal() {
   const { slug = "" } = useParams();

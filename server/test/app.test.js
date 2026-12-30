@@ -14,15 +14,72 @@ afterEach(async () => {
 
 async function createHarness({
   allowedOrigins = new Set([origin]),
-  limit = 5,
+  limit = 10,
   modelFailure = false,
   refundFailure = false,
   authFailure = false,
   accessDenied = false,
   billingService,
+  previousLines = [],
+  libraryLines,
+  generatedResponses,
+  adminUids = new Set(),
+  adminEmails = new Set(),
+  authUser = { uid: "user-1", email: "user@example.com", email_verified: false },
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [] };
+  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [] };
   const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
+  const normalize = (line) => line.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("en")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+  const inventory = libraryLines || [
+    ["The moon kept a place for you.", "romantic"],
+    ["You make the stars look like they are trying too hard.", "romantic"],
+    ["I would save you the last slice and the best story.", "romantic"],
+    ["Your laugh just won the room and it was not even close.", "romantic"],
+    ["My calendar suddenly has one very important reason to be free.", "romantic"],
+    ["You must be a plot twist, because my day just got better.", "romantic"],
+    ["Your smile has better timing than my favorite comedian.", "funny"],
+    ["I came prepared with a clever line, then forgot every word.", "funny"],
+    ["Are you Wi-Fi? Because this connection has excellent range.", "funny"],
+    ["You make confidence look effortless.", "smooth"],
+    ["I was having a good day, then you made it memorable.", "smooth"],
+    ["I had a plan for tonight; meeting you improved it.", "smooth"],
+    ["That smile is making a very persuasive case.", "flirty"],
+    ["You bring the kind of spark that makes a quiet room feel electric.", "flirty"],
+    ["I would happily let your smile distract me from my best intentions.", "flirty"],
+    ["Wo ho yɛ fɛ, na wo sere no deɛ ɛyɛ dɛ paa.", "ghanaian-pidgin"],
+    ["Your vibe dey make this whole place feel brighter.", "ghanaian-pidgin"],
+    ["If fine be crime, you go need a good lawyer.", "ghanaian-pidgin"],
+  ].map(([text, style]) => ({ text, style }));
+  const historyStore = {
+    async recent() { return [...state.lineHistory]; },
+    async claimUnique(_uid, line) {
+      if (state.lineHistory.some((item) => normalize(item) === normalize(line))) return false;
+      state.lineHistory.push(line);
+      state.historySaved.push(line);
+      return true;
+    },
+    async claimUniqueBatch(uid, candidates, count) {
+      const selected = [];
+      for (const candidate of candidates) {
+        if (selected.length === count) break;
+        if (await this.claimUnique(uid, candidate)) selected.push(candidate);
+      }
+      return selected;
+    },
+    async saveUnique(_uid, savedLines) {
+      if (savedLines.some((line) => state.lineHistory.some((item) => normalize(item) === normalize(line)))) return false;
+      savedLines.forEach((line) => {
+        state.lineHistory.push(line);
+        state.historySaved.push(line);
+      });
+      return true;
+    },
+    async remove(_uid, removedLines) {
+      state.lineHistory = state.lineHistory.filter((line) => !removedLines.includes(line));
+      state.historySaved = state.historySaved.filter((line) => !removedLines.includes(line));
+    },
+  };
   const app = createApp({
     adminAuth: {
       async verifyIdToken(token) {
@@ -32,7 +89,7 @@ async function createHarness({
           error.code = "auth/invalid-id-token";
           throw error;
         }
-        return { uid: "user-1", email: "user@example.com" };
+        return authUser;
       },
     },
     usageStore: {
@@ -58,6 +115,31 @@ async function createHarness({
       async commit() { state.accessCommits += 1; },
       async refund() { state.accessRefunds += 1; },
     },
+    lineHistoryStore: historyStore,
+    lineLibraryStore: {
+      async selectFresh(uid, style, count) {
+        const selected = await historyStore.claimUniqueBatch(uid, inventory.filter((line) => line.style === style).map((line) => line.text), count);
+        if (selected.length === count) return selected;
+        await historyStore.remove(uid, selected);
+        return null;
+      },
+      async list() { return { items: [], nextCursor: null }; },
+      async importLines(entries) { return { inserted: entries.length, duplicates: 0 }; },
+      async setActive() { return true; },
+    },
+    adminStore: {
+      async overview() { return { users: 2, proposals: 3, payments: 1, reports: 0, categories: { romance: 1, apologies: 1, birthdays: 1, breakups: 0 } }; },
+      async listUsers() { return { items: [], nextCursor: null }; },
+      async setUserDisabled(uid, disabled) { return { uid, disabled }; },
+      async listPayments() { return { items: [], nextCursor: null }; },
+      async listProposals() { return { items: [], nextCursor: null }; },
+      async listReports() { return { items: [], nextCursor: null }; },
+      async reviewReport() { return true; },
+      async reportedProposal() { return null; },
+      async unpublishReportedProposal() { return { proposalId: "proposal-1", status: "draft" }; },
+    },
+    adminUids,
+    adminEmails,
     billingService: billingService ? {
       async startCheckout(input) {
         state.billingCalls.push({ operation: "checkout", ...input });
@@ -77,6 +159,9 @@ async function createHarness({
         state.modelCalls += 1;
         state.model = options.model;
         state.schema = options;
+        if (generatedResponses && generatedResponses[state.modelCalls - 1]) {
+          return JSON.stringify(generatedResponses[state.modelCalls - 1]);
+        }
         if (modelFailure) {
           const error = new Error("upstream unavailable");
           if (typeof modelFailure === "number") error.status = modelFailure;
@@ -94,7 +179,7 @@ async function createHarness({
         if (options.prompt.includes("one original, memorable follow-up")) {
           return JSON.stringify({ line: "That might be the sweetest plot twist my day needed." });
         }
-        return JSON.stringify({ lines: ["One", "Two", "Three", "Four", "Five"] });
+        return JSON.stringify({ lines: ["One", "Two", "Three"] });
       },
     },
     model: "test-model",
@@ -133,7 +218,7 @@ test("usage endpoint requires a verified Firebase token", async () => {
   assert.equal((await request("/api/usage", { auth: "invalid" })).status, 401);
   const response = await request("/api/usage", { auth: "valid-token" });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).usage.limit, 5);
+  assert.equal((await response.json()).usage.limit, 10);
 });
 
 test("Firebase verification outages are reported as service errors", async () => {
@@ -141,7 +226,74 @@ test("Firebase verification outages are reported as service errors", async () =>
   assert.equal((await request("/api/usage", { auth: "valid-token" })).status, 503);
 });
 
-test("generation returns five lines and charges one generation", async () => {
+test("admin endpoints require a verified uid on the server allowlist", async () => {
+  const unauthorized = await createHarness();
+  assert.equal((await unauthorized.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
+
+  const authorized = await createHarness({ adminUids: new Set(["user-1"]) });
+  const response = await authorized.request("/api/admin/overview", { auth: "valid-token" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).users, 2);
+});
+
+test("configured admin email allowlist grants only the verified matching account", async () => {
+  const allowed = await createHarness({
+    adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
+    adminUids: new Set(["another-admin-uid"]),
+    authUser: { uid: "owner-uid", email: "Fotsiemmanuel397@gmail.com", email_verified: true },
+  });
+  assert.equal((await allowed.request("/api/admin/overview", { auth: "valid-token" })).status, 200);
+
+  const otherAccount = await createHarness({
+    adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
+    adminUids: new Set(["another-admin-uid"]),
+    authUser: { uid: "another-admin-uid", email: "other@example.com", email_verified: true },
+  });
+  assert.equal((await otherAccount.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
+
+  const unverified = await createHarness({
+    adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
+    authUser: { uid: "owner-uid", email: "fotsiemmanuel397@gmail.com", email_verified: false },
+  });
+  assert.equal((await unverified.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
+});
+
+test("admin line import validates the CSV and style before storage", async () => {
+  const { request } = await createHarness({ adminUids: new Set(["user-1"]) });
+  const invalid = await request("/api/admin/lines/import", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ csv: "text,style\nA line,unknown" }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /unsupported style/i);
+
+  const valid = await request("/api/admin/lines/import", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ csv: 'text,style,tags\n"A charming line",romantic,poetic|first message' }),
+  });
+  assert.equal(valid.status, 200);
+  assert.deepEqual(await valid.json(), { inserted: 1, duplicates: 0 });
+
+  const review = await request("/api/admin/reports/report-1/review", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({}),
+  });
+  assert.equal(review.status, 200);
+  assert.deepEqual(await review.json(), { status: "reviewed" });
+
+  const unpublish = await request("/api/admin/reports/report-1/unpublish", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({}),
+  });
+  assert.equal(unpublish.status, 200);
+  assert.deepEqual(await unpublish.json(), { proposalId: "proposal-1", status: "draft" });
+});
+
+test("generation selects three curated lines without calling Gemini", async () => {
   const { request, state } = await createHarness();
   const response = await request("/api/generate", {
     method: "POST",
@@ -150,17 +302,53 @@ test("generation returns five lines and charges one generation", async () => {
   });
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.lines.length, 5);
+  assert.equal(result.lines.length, 3);
   assert.equal(result.usage.used, 1);
-  assert.equal(state.model, "test-model");
-  assert.equal(state.modelCalls, 1);
-  assert.equal(state.schema.prompt.includes("exactly five"), true);
-  assert.deepEqual(state.schema.responseSchema, {
-    type: "OBJECT",
-    properties: { lines: { type: "ARRAY", items: { type: "STRING" } } },
-    required: ["lines"],
+  assert.deepEqual(result.lines, [
+    "The moon kept a place for you.",
+    "You make the stars look like they are trying too hard.",
+    "I would save you the last slice and the best story.",
+  ]);
+  assert.equal(state.modelCalls, 0);
+  assert.equal(state.accessCommits, 1);
+});
+
+test("separate generations do not repeat a library line for the same user", async () => {
+  const { request, state } = await createHarness();
+  const generate = () => request("/api/generate", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "romantic" }),
   });
-  assert.equal(state.schema.signal instanceof AbortSignal, true);
+  const first = await (await generate()).json();
+  const second = await (await generate()).json();
+  assert.equal(new Set([...first.lines, ...second.lines]).size, 6);
+  assert.equal(state.modelCalls, 0);
+  assert.equal(state.used, 2);
+  assert.equal(state.historySaved.length, 6);
+});
+
+test("library exhaustion returns a clear error and refunds quota", async () => {
+  const repeated = [
+    { text: "The moon kept a place for you.", style: "romantic" },
+    { text: "You make the stars look like they are trying too hard.", style: "romantic" },
+    { text: "I would save you the last slice and the best story.", style: "romantic" },
+  ];
+  const { request, state } = await createHarness({
+    previousLines: repeated.map((line) => line.text),
+    libraryLines: repeated,
+  });
+  const response = await request("/api/generate", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "romantic" }),
+  });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /unused lines/i);
+  assert.equal(state.modelCalls, 0);
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+  assert.equal(state.historySaved.length, 0);
 });
 
 test("follow-up generation responds to the reply and charges one generation", async () => {
@@ -232,19 +420,19 @@ test("follow-up and line generation share the daily limit", async () => {
     body: JSON.stringify({ style: "smooth", message: "That was sweet." }),
   });
   assert.equal(blocked.status, 429);
-  assert.equal(state.modelCalls, 1);
+  assert.equal(state.modelCalls, 0);
 });
 
-test("Dirty & Flirty prompt emphasizes passionate romance without explicit content", async () => {
+test("Dirty & Flirty follow-up prompt emphasizes passion without explicit content", async () => {
   const { request, state } = await createHarness();
-  const response = await request("/api/generate", {
+  const response = await request("/api/follow-up", {
     method: "POST",
     auth: "valid-token",
-    body: JSON.stringify({ style: "flirty" }),
+    body: JSON.stringify({ style: "flirty", message: "You are so charming." }),
   });
   assert.equal(response.status, 200);
   assert.match(state.schema.prompt, /intensely romantic/i);
-  assert.match(state.schema.prompt, /especially passionate and romantic/i);
+  assert.match(state.schema.prompt, /sensual tension and suggestive-but-tasteful wording/i);
   assert.match(state.schema.prompt, /non-graphic/i);
 });
 
@@ -272,13 +460,13 @@ test("daily limit blocks generation before calling Gemini", async () => {
   const blocked = await send();
   assert.equal(blocked.status, 429);
   assert.equal((await blocked.json()).code, "DAILY_LIMIT_REACHED");
-  assert.equal(state.modelCalls, 1);
+  assert.equal(state.modelCalls, 0);
 });
 
-test("failed upstream generation refunds its reservation", async () => {
+test("failed follow-up generation refunds its reservation", async () => {
   const { request, state } = await createHarness({ modelFailure: true });
-  const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty" }),
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty", message: "You are charming." }),
   });
   assert.equal(response.status, 502);
   assert.equal(state.reserves, 1);
@@ -286,10 +474,10 @@ test("failed upstream generation refunds its reservation", async () => {
   assert.equal(state.used, 0);
 });
 
-test("Gemini request errors are explained without consuming quota", async () => {
+test("Gemini request errors for replies are explained and refunded", async () => {
   const { request, state } = await createHarness({ modelFailure: 400 });
-  const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic", message: "Hello." }),
   });
   assert.equal(response.status, 502);
   const result = await response.json();
@@ -299,10 +487,21 @@ test("Gemini request errors are explained without consuming quota", async () => 
   assert.equal(state.used, 0);
 });
 
+test("Gemini provider rate limits return a retryable service response and refund quota", async () => {
+  const { request, state } = await createHarness({ modelFailure: 429 });
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic", message: "Hello." }),
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "GEMINI_QUOTA_OR_RATE_LIMIT");
+  assert.equal(state.refunds, 1);
+  assert.equal(state.used, 0);
+});
+
 test("Gemini empty response is reported with its finish reason", async () => {
   const { request, state } = await createHarness({ modelFailure: "empty" });
-  const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic", message: "Hello." }),
   });
   assert.equal(response.status, 502);
   assert.equal((await response.json()).code, "GEMINI_EMPTY_RESPONSE");
@@ -313,8 +512,8 @@ test("Gemini empty response is reported with its finish reason", async () => {
 
 test("Gemini timeout is reported as a gateway timeout and refunded", async () => {
   const { request, state } = await createHarness({ modelFailure: "timeout" });
-  const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic" }),
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "romantic", message: "Hello." }),
   });
   assert.equal(response.status, 504);
   assert.equal((await response.json()).code, "GEMINI_TIMEOUT");
@@ -322,10 +521,10 @@ test("Gemini timeout is reported as a gateway timeout and refunded", async () =>
   assert.equal(state.used, 0);
 });
 
-test("failed generation reports when the quota refund also fails", async () => {
+test("failed follow-up reports when the quota refund also fails", async () => {
   const { request, state } = await createHarness({ modelFailure: true, refundFailure: true });
-  const response = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty" }),
+  const response = await request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "flirty", message: "Hello." }),
   });
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /could not be restored automatically/);

@@ -1,6 +1,23 @@
 {
   "indexes": [
     {
+      "collectionGroup": "rizzLineLibrary",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "style", "order": "ASCENDING" },
+        { "fieldPath": "active", "order": "ASCENDING" },
+        { "fieldPath": "shuffleKey", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "rizzLineLibrary",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "style", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "proposals",
       "queryScope": "COLLECTION",
       "fields": [

@@ -337,6 +337,7 @@ export async function recordProposalReport(slug: string, reason: string) {
     proposalId: publicSnapshot.data().id,
     slug,
     reason,
+    status: "open",
     createdAt: serverTimestamp(),
   });
 }

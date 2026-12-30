@@ -30,7 +30,7 @@ const plans: {
     price: "GH₵30",
     duration: "1 month",
     description: "Choose the Rizz Room side of Starter.",
-    features: ["Pickup lines and reply-aware follow-ups", "Up to 5 generations per day"],
+    features: ["Pickup lines and reply-aware follow-ups", "Up to 10 generations per day · 3 lines per batch"],
     icon: Quote,
   },
   {
@@ -39,7 +39,7 @@ const plans: {
     price: "GH₵50",
     duration: "1 month",
     description: "The complete JustUs experience.",
-    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Up to 5 Rizz Room generations per day"],
+    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Up to 10 Rizz Room generations per day · 3 lines per batch"],
     icon: Layers3,
     featured: true,
   },
@@ -49,7 +49,7 @@ const plans: {
     price: "GH₵500",
     duration: "1 year",
     description: "Full access for the year.",
-    features: ["Everything in Plus", "Full platform access for 12 months", "Up to 5 Rizz Room generations per day"],
+    features: ["Everything in Plus", "Full platform access for 12 months", "Up to 10 Rizz Room generations per day · 3 lines per batch"],
     icon: Crown,
   },
 ];
@@ -137,7 +137,7 @@ export function PricingPage({ user }: { user: User | null }) {
           <p className="plan-price"><strong>{plan.price}</strong><span> / {plan.duration}</span></p>
           <ul>{plan.features.map((feature) => <li key={feature}><Check size={15} />{feature}</li>)}</ul>
           <button type="button" className="plan-choose" disabled={busyPlan !== null || planAlreadyQueued} onClick={() => void checkout(plan.id)}>
-            {busyPlan === plan.id ? <><LoaderCircle size={16} className="plans-spin" /> Opening Paystack…</> : planAlreadyQueued ? <>Plan scheduled <CalendarDays size={16} /></> : <>{activeSubscription(subscription) ? "Queue" : "Choose"} {plan.name.split(" · ")[0]} <ArrowRight size={16} /></>}
+            {busyPlan === plan.id ? <><LoaderCircle size={16} className="plans-spin" /> Processing…</> : planAlreadyQueued ? <>Plan scheduled <CalendarDays size={16} /></> : <>{activeSubscription(subscription) ? "Queue" : "Choose"} {plan.name.split(" · ")[0]} <ArrowRight size={16} /></>}
           </button>
         </article>;
       })}
@@ -177,7 +177,7 @@ export function PaymentReturnPage({ user }: { user: User | null }) {
   }, [reference, user?.uid]);
 
   return <main className="payment-return-page">
-    <section className="payment-return-card">
+    <section className={`payment-return-card${state === "paid" ? " is-paid" : ""}`}>
       {state === "checking" ? <LoaderCircle size={28} className="plans-spin" /> : state === "paid" ? <Check size={28} /> : <CalendarDays size={28} />}
       <h1>{state === "paid" ? "You’re all set." : state === "checking" ? "Confirming your plan" : "Payment not confirmed"}</h1>
       <p role={state === "error" ? "alert" : "status"}>{message}</p>

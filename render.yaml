@@ -13,7 +13,11 @@ services:
       - key: NODE_ENV
         value: production
       - key: DAILY_GENERATION_LIMIT
-        value: "5"
+        value: "10"
+      - key: ADMIN_UIDS
+        sync: false
+      - key: ADMIN_EMAILS
+        value: fotsiemmanuel397@gmail.com
       - key: FRONTEND_ORIGINS
         value: http://localhost:5173,https://justusgh.online,https://www.justusgh.online,https://just-us-667d9.web.app
       - key: GEMINI_API_KEY

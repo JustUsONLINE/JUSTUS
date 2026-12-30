@@ -4,15 +4,23 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { createApp } from "./app.js";
 import { createFirestoreAccessStore } from "./accessStore.js";
+import { createAdminStore } from "./adminStore.js";
 import { createGeminiClient } from "./gemini.js";
+import { createFirestoreLineHistoryStore } from "./lineHistoryStore.js";
+import { createFirestoreLineLibraryStore } from "./lineLibraryStore.js";
 import { createPaystackBillingService } from "./payments.js";
 import { createFirestoreUsageStore } from "./usageStore.js";
 
-const required = ["GEMINI_API_KEY", "GEMINI_MODEL", "FIREBASE_SERVICE_ACCOUNT_BASE64", "FRONTEND_ORIGINS"];
+const required = ["FIREBASE_SERVICE_ACCOUNT_BASE64", "FRONTEND_ORIGINS"];
 const missing = required.filter((key) => !process.env[key]?.trim());
 if (missing.length) throw new Error(`Missing required server configuration: ${missing.join(", ")}`);
 
-const dailyLimit = Number.parseInt(process.env.DAILY_GENERATION_LIMIT || "5", 10);
+const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || "";
+const geminiModel = process.env.GEMINI_MODEL?.trim() || "";
+if (Boolean(geminiApiKey) !== Boolean(geminiModel)) {
+  throw new Error("Set both GEMINI_API_KEY and GEMINI_MODEL to enable AI follow-up replies, or leave both empty.");
+}
+const dailyLimit = Number.parseInt(process.env.DAILY_GENERATION_LIMIT || "10", 10);
 if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100) {
   throw new Error("DAILY_GENERATION_LIMIT must be an integer between 1 and 100.");
 }
@@ -39,12 +47,30 @@ if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccoun
 }
 
 const adminApp = getApps()[0] || initializeApp({ credential: cert(serviceAccount) });
-const geminiClient = createGeminiClient({ apiKey: process.env.GEMINI_API_KEY });
+const geminiClient = geminiApiKey
+  ? createGeminiClient({ apiKey: geminiApiKey })
+  : {
+    async generateContent() {
+      const error = new Error("AI follow-up replies are not configured on the server.");
+      error.code = "GEMINI_NOT_CONFIGURED";
+      throw error;
+    },
+  };
 const db = getFirestore(adminApp);
+const lineHistoryStore = createFirestoreLineHistoryStore(db, FieldValue);
+const lineLibraryStore = createFirestoreLineLibraryStore(db, FieldValue, lineHistoryStore);
+const adminUids = new Set((process.env.ADMIN_UIDS || "").split(",").map((uid) => uid.trim()).filter(Boolean));
+const adminEmails = new Set((process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLocaleLowerCase("en")).filter(Boolean));
+if (!adminEmails.size && !adminUids.size) console.warn("ADMIN_EMAILS and ADMIN_UIDS are empty; platform administration will reject all accounts.");
 const app = createApp({
   adminAuth: getAuth(adminApp),
   usageStore: createFirestoreUsageStore(db, FieldValue),
   accessStore: createFirestoreAccessStore(db, FieldValue),
+  lineHistoryStore,
+  lineLibraryStore,
+  adminStore: createAdminStore({ db, auth: getAuth(adminApp), FieldValue }),
+  adminUids,
+  adminEmails,
   billingService: createPaystackBillingService({
     db,
     timestamp: Timestamp,
@@ -52,7 +78,7 @@ const app = createApp({
     allowedOrigins,
   }),
   aiClient: geminiClient,
-  model: process.env.GEMINI_MODEL,
+  model: geminiModel,
   allowedOrigins,
   dailyLimit,
 });
