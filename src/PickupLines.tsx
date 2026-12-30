@@ -136,14 +136,14 @@ export default function PickupLines({ userId }: { userId: string }) {
         setAccess(currentAccess);
       }
     }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : "Could not check your daily generations.");
+      if (active) setError(reason instanceof Error ? reason.message : "Could not check your daily follow-up replies.");
     });
     return () => { active = false; };
   }, []);
 
   const generate = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    if (loading || followUpLoading || usage?.remaining === 0) return;
+    if (loading || followUpLoading) return;
     setLoading(true);
     touchSession();
     setError("");
@@ -156,10 +156,8 @@ export default function PickupLines({ userId }: { userId: string }) {
       setRecipientReply("");
       setFollowUpLine("");
       touchSession();
-      setUsage(result.usage);
       if (access?.freeUseAvailable) setAccess({ ...access, allowed: false, freeUseAvailable: false, reason: "free-use-exhausted" });
     } catch (reason) {
-      if (reason instanceof PickupLineApiError && reason.usage) setUsage(reason.usage);
       if (reason instanceof PickupLineApiError && reason.status === 403) setSubscriptionRequired(true);
       setError(reason instanceof Error ? reason.message : "Could not generate pickup lines. Please try again.");
     } finally {
@@ -245,7 +243,6 @@ export default function PickupLines({ userId }: { userId: string }) {
       <section className="pickup-results" aria-live="polite" aria-busy={loading}>
         <div className="pickup-results-heading">
           <div><h2>Your lines</h2></div>
-          {usage && <span className="pickup-usage">{usage.remaining} of {usage.limit} left today</span>}
         </div>
         {error && <p className="pickup-error" role="alert">{error}{subscriptionRequired && <> <Link to="/plans">View plans</Link></>}</p>}
         {access?.allowed === false && <p className="pickup-error" role="status">{access.reason === "plan-excludes-rizz-room"
@@ -275,7 +272,7 @@ export default function PickupLines({ userId }: { userId: string }) {
           <span><MessageCircle size={18} /></span>
           <div>
             <h2 id="pickup-followup-title">Keep the conversation going</h2>
-            <p>Share what they said, and get a thoughtful next message that fits the moment.</p>
+            {usage && <span className="pickup-usage">{usage.remaining} of {usage.limit} replies left today</span>}
           </div>
         </div>
         <form onSubmit={(event) => void generateFollowUp(event)}>
@@ -300,24 +297,23 @@ export default function PickupLines({ userId }: { userId: string }) {
             rows={3}
             required
           />
+          {followUpLine && <div className="pickup-followup-answer" aria-live="polite">
+            <p>{followUpLine}</p>
+            <button type="button" aria-label="Copy follow-up message" onClick={() => void copyLine(followUpLine, "follow-up")}>
+              {copiedLine === "follow-up" ? <Check size={17} /> : <Copy size={17} />}
+              {copiedLine === "follow-up" ? "Copied" : "Copy"}
+            </button>
+          </div>}
           <div className="pickup-followup-footer">
-            <p>Your page activity stays in this browser for 24 hours. Replies are sent to Gemini when enabled; JustUs does not store pasted messages.</p>
             <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0 || access?.allowed === false || !recipientReply.trim()}>
               {followUpLoading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding your next line…</> : <><Send size={17} /> Generate a reply</>}
             </button>
           </div>
         </form>
-        {followUpLine && <div className="pickup-followup-answer" aria-live="polite">
-          <p>{followUpLine}</p>
-          <button type="button" aria-label="Copy follow-up message" onClick={() => void copyLine(followUpLine, "follow-up")}>
-            {copiedLine === "follow-up" ? <Check size={17} /> : <Copy size={17} />}
-            {copiedLine === "follow-up" ? "Copied" : "Copy"}
-          </button>
-        </div>}
       </section>
 
       <footer className="pickup-footer">
-        <span>{usage ? `Resets ${new Date(usage.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" })}` : "Up to 10 generations per day · resets at midnight UTC"}</span>
+        <span>{usage ? `Replies reset ${new Date(usage.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" })}` : "Up to 5 follow-up replies per day · resets at midnight UTC"}</span>
       </footer>
     </div>
   </main>;

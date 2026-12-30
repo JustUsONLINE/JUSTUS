@@ -30,7 +30,7 @@ const plans: {
     price: "GH₵30",
     duration: "1 month",
     description: "Choose the Rizz Room side of Starter.",
-    features: ["Pickup lines and reply-aware follow-ups", "Up to 10 generations per day · 3 lines per batch"],
+    features: ["Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
     icon: Quote,
   },
   {
@@ -39,7 +39,7 @@ const plans: {
     price: "GH₵50",
     duration: "1 month",
     description: "The complete JustUs experience.",
-    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Up to 10 Rizz Room generations per day · 3 lines per batch"],
+    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
     icon: Layers3,
     featured: true,
   },
@@ -49,7 +49,7 @@ const plans: {
     price: "GH₵500",
     duration: "1 year",
     description: "Full access for the year.",
-    features: ["Everything in Plus", "Full platform access for 12 months", "Up to 10 Rizz Room generations per day · 3 lines per batch"],
+    features: ["Everything in Plus", "Full platform access for 12 months", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
     icon: Crown,
   },
 ];

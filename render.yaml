@@ -12,8 +12,8 @@ services:
         value: 24.12.0
       - key: NODE_ENV
         value: production
-      - key: DAILY_GENERATION_LIMIT
-        value: "10"
+      - key: DAILY_FOLLOW_UP_LIMIT
+        value: "5"
       - key: ADMIN_EMAILS
         value: fotsiemmanuel397@gmail.com
       - key: FRONTEND_ORIGINS

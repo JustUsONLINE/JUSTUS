@@ -11,7 +11,7 @@ export function createFirestoreUsageStore(db, FieldValue) {
     async get(uid, limit) {
       const snapshot = await usageRef(uid).get();
       const data = snapshot.data();
-      const used = data?.date === utcDateKey() ? Number(data.count) || 0 : 0;
+      const used = data?.date === utcDateKey() ? Number(data.followUpCount) || 0 : 0;
       return { used, limit, remaining: Math.max(0, limit - used), resetAt: resetAt() };
     },
     async reserve(uid, limit) {
@@ -20,10 +20,10 @@ export function createFirestoreUsageStore(db, FieldValue) {
         const snapshot = await transaction.get(ref);
         const data = snapshot.data();
         const date = utcDateKey();
-        const used = data?.date === date ? Number(data.count) || 0 : 0;
+        const used = data?.date === date ? Number(data.followUpCount) || 0 : 0;
         if (used >= limit) return { allowed: false, usage: { used, limit, remaining: 0, resetAt: resetAt() } };
         const nextUsed = used + 1;
-        transaction.set(ref, { date, count: nextUsed, updatedAt: FieldValue.serverTimestamp() });
+        transaction.set(ref, { ...(data?.date === date ? data : {}), date, followUpCount: nextUsed, updatedAt: FieldValue.serverTimestamp() });
         return { allowed: true, usage: { used: nextUsed, limit, remaining: limit - nextUsed, resetAt: resetAt() } };
       });
     },
@@ -32,10 +32,11 @@ export function createFirestoreUsageStore(db, FieldValue) {
         const ref = usageRef(uid);
         const snapshot = await transaction.get(ref);
         const data = snapshot.data();
-        if (data?.date !== utcDateKey() || !Number.isInteger(data.count) || data.count <= 0) return;
+        if (data?.date !== utcDateKey() || !Number.isInteger(data.followUpCount) || data.followUpCount <= 0) return;
         transaction.set(ref, {
+          ...data,
           date: data.date,
-          count: data.count - 1,
+          followUpCount: data.followUpCount - 1,
           updatedAt: FieldValue.serverTimestamp(),
         });
       });

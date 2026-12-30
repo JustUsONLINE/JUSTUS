@@ -376,7 +376,7 @@ export function createApp({
       res.json({ usage, access });
     } catch (error) {
       logger.error("Could not read pickup-line usage.", error);
-      res.status(503).json({ error: "Could not check your daily generations. Please try again." });
+      res.status(503).json({ error: "Could not check your daily follow-up replies. Please try again." });
     }
   });
 
@@ -419,27 +419,29 @@ export function createApp({
       return;
     }
 
-    let reservation;
-    try {
-      reservation = await usageStore.reserve(req.user.uid, dailyLimit);
-    } catch (error) {
+    let reservation = null;
+    if (kind === "follow-up") {
       try {
-        await accessStore.refund(req.user.uid, accessReservation);
-      } catch (refundError) {
-        logger.error("Failed to release a Rizz Room access reservation.", refundError);
+        reservation = await usageStore.reserve(req.user.uid, dailyLimit);
+      } catch (error) {
+        try {
+          await accessStore.refund(req.user.uid, accessReservation);
+        } catch (refundError) {
+          logger.error("Failed to release a Rizz Room access reservation.", refundError);
+        }
+        logger.error("Could not reserve follow-up usage.", error);
+        res.status(503).json({ error: "Could not check your daily follow-up replies. Please try again." });
+        return;
       }
-      logger.error("Could not reserve pickup-line usage.", error);
-      res.status(503).json({ error: "Could not check your daily generations. Please try again." });
-      return;
-    }
-    if (!reservation.allowed) {
-      try {
-        await accessStore.refund(req.user.uid, accessReservation);
-      } catch (refundError) {
-        logger.error("Failed to release a Rizz Room access reservation.", refundError);
+      if (!reservation.allowed) {
+        try {
+          await accessStore.refund(req.user.uid, accessReservation);
+        } catch (refundError) {
+          logger.error("Failed to release a Rizz Room access reservation.", refundError);
+        }
+        res.status(429).json({ error: `You’ve used all ${dailyLimit} follow-up replies for today. Come back after midnight UTC.`, code: "DAILY_LIMIT_REACHED", usage: reservation.usage });
+        return;
       }
-      res.status(429).json({ error: "You’ve used all your pickup-line generations for today. Come back after midnight UTC.", code: "DAILY_LIMIT_REACHED", usage: reservation.usage });
-      return;
     }
 
     let savedHistoryLines = null;
@@ -459,7 +461,7 @@ export function createApp({
         savedHistoryLines = lines;
         await accessStore.commit(req.user.uid, accessReservation);
         savedHistoryLines = null;
-        res.json({ lines, usage: reservation.usage });
+        res.json({ lines });
         return;
       }
 
@@ -505,11 +507,13 @@ export function createApp({
           logger.error("Failed to roll back unused Rizz Room line history.", historyError);
         }
       }
-      try {
-        await usageStore.refund(req.user.uid);
-      } catch (refundError) {
-        refunded = false;
-        logger.error("Failed to refund an unsuccessful pickup-line generation.", refundError);
+      if (reservation) {
+        try {
+          await usageStore.refund(req.user.uid);
+        } catch (refundError) {
+          refunded = false;
+          logger.error("Failed to refund an unsuccessful follow-up generation.", refundError);
+        }
       }
       try {
         await accessStore.refund(req.user.uid, accessReservation);

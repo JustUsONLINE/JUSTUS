@@ -306,6 +306,12 @@
 .admin-lines-input textarea::placeholder { color: #8193a3; }
 .admin-upload-style select:focus, .admin-lines-input textarea:focus { outline: 2px solid #e36f9d; outline-offset: 2px; }
 .admin-upload-ready { color: #24583d !important; }
+.admin-lines-input { color: #000; }
+.admin-lines-input textarea { color: #000; }
+.admin-lines-input textarea::placeholder { color: #000; opacity: 1; }
+.admin-upload-panel .admin-privacy-note-text { color: #000 !important; }
+.admin-library-line p,
+.admin-library-line small { color: #000; }
 .admin-pink-button {
   border: 1px solid rgba(17, 48, 82, .55);
   color: #102e50;

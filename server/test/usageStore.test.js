@@ -32,9 +32,10 @@ function createFirestore() {
   return { db, documents };
 }
 
-test("usage reservations enforce the limit and can refund a failed generation", async () => {
+test("follow-up usage reservations enforce the limit and refund failed replies", async () => {
   const { db, documents } = createFirestore();
   const store = createFirestoreUsageStore(db, { serverTimestamp: () => "server-time" });
+  documents.set("user-1", { date: new Date().toISOString().slice(0, 10), count: 10 });
   assert.equal((await store.get("user-1", 1)).remaining, 1);
   const reservation = await store.reserve("user-1", 1);
   assert.equal(reservation.allowed, true);
@@ -44,5 +45,6 @@ test("usage reservations enforce the limit and can refund a failed generation", 
   assert.equal(blocked.usage.remaining, 0);
   await store.refund("user-1");
   assert.equal((await store.get("user-1", 1)).remaining, 1);
-  assert.equal(documents.get("user-1").count, 0);
+  assert.equal(documents.get("user-1").followUpCount, 0);
+  assert.equal(documents.get("user-1").count, 10);
 });

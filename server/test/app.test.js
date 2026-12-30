@@ -14,11 +14,12 @@ afterEach(async () => {
 
 async function createHarness({
   allowedOrigins = new Set([origin]),
-  limit = 10,
+  limit = 5,
   modelFailure = false,
   refundFailure = false,
   authFailure = false,
   accessDenied = false,
+  paidAccess = false,
   billingService,
   previousLines = [],
   libraryLines,
@@ -26,8 +27,8 @@ async function createHarness({
   adminEmails = new Set(),
   authUser = { uid: "user-1", email: "user@example.com", email_verified: false },
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [], importedLines: [] };
-  const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
+  const state = { replyUsed: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [], importedLines: [] };
+  const usage = () => ({ used: state.replyUsed, limit, remaining: Math.max(0, limit - state.replyUsed), resetAt: "2026-01-02T00:00:00.000Z" });
   const normalize = (line) => line.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("en")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
   const inventory = libraryLines || [
@@ -95,21 +96,21 @@ async function createHarness({
       async get() { return usage(); },
       async reserve() {
         state.reserves += 1;
-        if (state.used >= limit) return { allowed: false, usage: usage() };
-        state.used += 1;
+        if (state.replyUsed >= limit) return { allowed: false, usage: usage() };
+        state.replyUsed += 1;
         return { allowed: true, usage: usage() };
       },
       async refund() {
         state.refunds += 1;
         if (refundFailure) throw new Error("Firestore unavailable");
-        state.used -= 1;
+        state.replyUsed -= 1;
       },
     },
     accessStore: {
-      async get() { return { allowed: !accessDenied, freeUseAvailable: !accessDenied }; },
+      async get() { return { allowed: !accessDenied, freeUseAvailable: !accessDenied && !paidAccess }; },
       async reserve() {
         state.accessReserves += 1;
-        return accessDenied ? { allowed: false, reason: "free-use-exhausted" } : { allowed: true, paid: false, reservationId: "reservation-1" };
+        return accessDenied ? { allowed: false, reason: "free-use-exhausted" } : { allowed: true, paid: paidAccess, reservationId: paidAccess ? null : "reservation-1" };
       },
       async commit() { state.accessCommits += 1; },
       async refund() { state.accessRefunds += 1; },
@@ -216,7 +217,7 @@ test("usage endpoint requires a verified Firebase token", async () => {
   assert.equal((await request("/api/usage", { auth: "invalid" })).status, 401);
   const response = await request("/api/usage", { auth: "valid-token" });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).usage.limit, 10);
+  assert.equal((await response.json()).usage.limit, 5);
 });
 
 test("Firebase verification outages are reported as service errors", async () => {
@@ -337,7 +338,7 @@ test("generation selects three curated lines without calling Gemini", async () =
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.lines.length, 3);
-  assert.equal(result.usage.used, 1);
+  assert.equal(result.usage, undefined);
   assert.deepEqual(result.lines, [
     "The moon kept a place for you.",
     "You make the stars look like they are trying too hard.",
@@ -358,11 +359,11 @@ test("separate generations do not repeat a library line for the same user", asyn
   const second = await (await generate()).json();
   assert.equal(new Set([...first.lines, ...second.lines]).size, 6);
   assert.equal(state.modelCalls, 0);
-  assert.equal(state.used, 2);
+  assert.equal(state.replyUsed, 0);
   assert.equal(state.historySaved.length, 6);
 });
 
-test("library exhaustion returns a clear error and refunds quota", async () => {
+test("library exhaustion returns a clear error and refunds free access", async () => {
   const repeated = [
     { text: "The moon kept a place for you.", style: "romantic" },
     { text: "You make the stars look like they are trying too hard.", style: "romantic" },
@@ -380,8 +381,9 @@ test("library exhaustion returns a clear error and refunds quota", async () => {
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /unused lines/i);
   assert.equal(state.modelCalls, 0);
-  assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.refunds, 0);
+  assert.equal(state.replyUsed, 0);
+  assert.equal(state.accessRefunds, 1);
   assert.equal(state.historySaved.length, 0);
 });
 
@@ -442,19 +444,42 @@ test("invalid follow-up replies do not consume quota", async () => {
   assert.equal(state.modelCalls, 0);
 });
 
-test("follow-up and line generation share the daily limit", async () => {
-  const { request, state } = await createHarness({ limit: 1 });
-  const first = await request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth" }),
+test("curated line generation does not consume the follow-up allowance", async () => {
+  const { request, state } = await createHarness({ limit: 1, paidAccess: true });
+  for (const style of ["romantic", "funny", "smooth"]) {
+    const response = await request("/api/generate", {
+      method: "POST", auth: "valid-token", body: JSON.stringify({ style }),
+    });
+    assert.equal(response.status, 200);
+  }
+  assert.equal(state.replyUsed, 0);
+  assert.equal(state.reserves, 0);
+});
+
+test("follow-up replies are capped independently at five per day", async () => {
+  const { request, state } = await createHarness({
+    limit: 5,
+    generatedResponses: Array.from({ length: 5 }, (_, index) => ({ line: `A fresh follow-up ${index}.` })),
   });
-  assert.equal(first.status, 200);
+  for (let index = 0; index < 5; index += 1) {
+    const response = await request("/api/follow-up", {
+      method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth", message: `That was sweet ${index}.` }),
+    });
+    assert.equal(response.status, 200);
+  }
   const blocked = await request("/api/follow-up", {
     method: "POST",
     auth: "valid-token",
     body: JSON.stringify({ style: "smooth", message: "That was sweet." }),
   });
   assert.equal(blocked.status, 429);
-  assert.equal(state.modelCalls, 0);
+  assert.equal((await blocked.json()).code, "DAILY_LIMIT_REACHED");
+  const lines = await request("/api/generate", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "funny" }),
+  });
+  assert.equal(lines.status, 200);
+  assert.equal(state.replyUsed, 5);
+  assert.equal(state.modelCalls, 5);
 });
 
 test("Dirty & Flirty follow-up prompt emphasizes passion without explicit content", async () => {
@@ -485,16 +510,16 @@ test("invalid styles and oversized context do not consume quota", async () => {
   assert.equal(state.modelCalls, 0);
 });
 
-test("daily limit blocks generation before calling Gemini", async () => {
+test("daily follow-up limit blocks before calling Gemini", async () => {
   const { request, state } = await createHarness({ limit: 1 });
-  const send = () => request("/api/generate", {
-    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth" }),
+  const send = () => request("/api/follow-up", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ style: "smooth", message: "Hello" }),
   });
   assert.equal((await send()).status, 200);
   const blocked = await send();
   assert.equal(blocked.status, 429);
   assert.equal((await blocked.json()).code, "DAILY_LIMIT_REACHED");
-  assert.equal(state.modelCalls, 0);
+  assert.equal(state.modelCalls, 1);
 });
 
 test("failed follow-up generation refunds its reservation", async () => {
@@ -505,7 +530,7 @@ test("failed follow-up generation refunds its reservation", async () => {
   assert.equal(response.status, 502);
   assert.equal(state.reserves, 1);
   assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.replyUsed, 0);
 });
 
 test("Gemini request errors for replies are explained and refunded", async () => {
@@ -518,7 +543,7 @@ test("Gemini request errors for replies are explained and refunded", async () =>
   assert.equal(result.code, "GEMINI_REQUEST_ERROR");
   assert.match(result.error, /GEMINI_MODEL/);
   assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.replyUsed, 0);
 });
 
 test("Gemini provider rate limits return a retryable service response and refund quota", async () => {
@@ -529,7 +554,7 @@ test("Gemini provider rate limits return a retryable service response and refund
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, "GEMINI_QUOTA_OR_RATE_LIMIT");
   assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.replyUsed, 0);
 });
 
 test("Gemini empty response is reported with its finish reason", async () => {
@@ -541,7 +566,7 @@ test("Gemini empty response is reported with its finish reason", async () => {
   assert.equal((await response.json()).code, "GEMINI_EMPTY_RESPONSE");
   assert.equal(state.modelCalls, 1);
   assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.replyUsed, 0);
 });
 
 test("Gemini timeout is reported as a gateway timeout and refunded", async () => {
@@ -552,7 +577,7 @@ test("Gemini timeout is reported as a gateway timeout and refunded", async () =>
   assert.equal(response.status, 504);
   assert.equal((await response.json()).code, "GEMINI_TIMEOUT");
   assert.equal(state.refunds, 1);
-  assert.equal(state.used, 0);
+  assert.equal(state.replyUsed, 0);
 });
 
 test("failed follow-up reports when the quota refund also fails", async () => {

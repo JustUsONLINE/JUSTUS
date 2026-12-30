@@ -3,7 +3,7 @@ import { auth } from "./firebase";
 export type PickupLineStyle = "romantic" | "funny" | "smooth" | "flirty" | "ghanaian-pidgin";
 export type PickupUsage = { used: number; limit: number; remaining: number; resetAt: string };
 export type PickupAccess = { allowed: boolean; reason?: string; plan: string | null; expiresAt: string | null; freeUseAvailable: boolean };
-type PickupResponse = { lines: string[]; usage: PickupUsage };
+type PickupResponse = { lines: string[] };
 type PickupFollowUpResponse = { line: string; usage: PickupUsage };
 type PickupUsageResponse = { usage: PickupUsage; access: PickupAccess };
 
@@ -43,7 +43,7 @@ async function request<T>(path: string, body?: Record<string, string | boolean |
     }
     throw reason;
   }
-  const result = await response.json() as Partial<PickupResponse> & { error?: string };
+  const result = await response.json() as Partial<T> & { error?: string; usage?: PickupUsage };
   if (!response.ok) {
     throw new PickupLineApiError(result.error || "Could not reach the pickup-line service.", response.status, result.usage);
   }

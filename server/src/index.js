@@ -20,9 +20,9 @@ const geminiModel = process.env.GEMINI_MODEL?.trim() || "";
 if (Boolean(geminiApiKey) !== Boolean(geminiModel)) {
   throw new Error("Set both GEMINI_API_KEY and GEMINI_MODEL to enable AI follow-up replies, or leave both empty.");
 }
-const dailyLimit = Number.parseInt(process.env.DAILY_GENERATION_LIMIT || "10", 10);
-if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100) {
-  throw new Error("DAILY_GENERATION_LIMIT must be an integer between 1 and 100.");
+const dailyFollowUpLimit = Number.parseInt(process.env.DAILY_FOLLOW_UP_LIMIT || "5", 10);
+if (!Number.isSafeInteger(dailyFollowUpLimit) || dailyFollowUpLimit < 1 || dailyFollowUpLimit > 100) {
+  throw new Error("DAILY_FOLLOW_UP_LIMIT must be an integer between 1 and 100.");
 }
 
 const allowedOrigins = new Set(process.env.FRONTEND_ORIGINS.split(",").map((value) => value.trim()).filter(Boolean));
@@ -78,7 +78,7 @@ const app = createApp({
   aiClient: geminiClient,
   model: geminiModel,
   allowedOrigins,
-  dailyLimit,
+  dailyLimit: dailyFollowUpLimit,
 });
 
 const port = Number.parseInt(process.env.PORT || "3000", 10);
