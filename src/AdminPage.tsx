@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, BarChart3, Cake, FileText, Heart, LoaderCircle, LockKeyhole, RefreshCw, ShieldAlert, Users, Wallet, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getPickupApi, requestPickupApi } from "./pickupLineApi";
+import { getPickupApi, PickupLineApiError, requestPickupApi } from "./pickupLineApi";
 import "./AdminPage.css";
 
 type Tab = "overview" | "users" | "payments" | "proposals" | "reports" | "library";
@@ -93,7 +93,7 @@ export default function AdminPage() {
         if (!active) return;
         const message = reason instanceof Error ? reason.message : "Could not load the admin portal.";
         setError(message);
-        if (message.includes("not authorized")) setAuthorized(false);
+        if (reason instanceof PickupLineApiError && reason.status === 403) setAuthorized(false);
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -221,15 +221,23 @@ export default function AdminPage() {
 
   if (authorized === false) return <main className="admin-page"><div className="admin-glass admin-access-card">
     <LockKeyhole size={32} /><h1>Admin access only</h1>
-    <p>This signed-in account is not on the server’s administrator allowlist.</p>
+    <p>This admin portal is limited to the verified owner email. In Render, confirm <code>ADMIN_EMAILS</code> is exactly <code>fotsiemmanuel397@gmail.com</code>, then redeploy the API. Also verify that email in Firebase Authentication and sign out and back in.</p>
     <Link to="/dashboard" className="admin-pink-button"><ArrowLeft size={16} /> Back to your studio</Link>
   </div></main>;
 
   return <main className="admin-page">
     <div className="admin-shell">
       <header className="admin-header admin-glass">
-        <div><Link to="/dashboard" className="admin-back"><ArrowLeft size={16} /> JustUs studio</Link><p className="admin-eyebrow">CONTROL ROOM</p><h1>Platform administration</h1><p>Manage the platform, review activity and curate Rizz Room content.</p></div>
-        <button type="button" className="admin-icon-button" aria-label="Refresh current section" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={17} /></button>
+        <div className="admin-header-copy">
+          <div className="admin-header-top">
+            <Link to="/dashboard" className="admin-back"><ArrowLeft size={16} /> JustUs studio</Link>
+            <span className="admin-secure-badge"><LockKeyhole size={13} /> Private workspace</span>
+          </div>
+          <p className="admin-eyebrow">CONTROL ROOM <span> / </span> JUSTUS</p>
+          <h1>Platform administration</h1>
+          <p>One clear view of your platform, its activity and the content you curate.</p>
+        </div>
+        <button type="button" className="admin-icon-button" aria-label="Refresh current section" title="Refresh current section" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={17} /><span>Refresh</span></button>
       </header>
 
       <nav className="admin-tabs admin-glass" aria-label="Admin sections">

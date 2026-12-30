@@ -59,9 +59,8 @@ const geminiClient = geminiApiKey
 const db = getFirestore(adminApp);
 const lineHistoryStore = createFirestoreLineHistoryStore(db, FieldValue);
 const lineLibraryStore = createFirestoreLineLibraryStore(db, FieldValue, lineHistoryStore);
-const adminUids = new Set((process.env.ADMIN_UIDS || "").split(",").map((uid) => uid.trim()).filter(Boolean));
 const adminEmails = new Set((process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLocaleLowerCase("en")).filter(Boolean));
-if (!adminEmails.size && !adminUids.size) console.warn("ADMIN_EMAILS and ADMIN_UIDS are empty; platform administration will reject all accounts.");
+if (!adminEmails.size) console.warn("ADMIN_EMAILS is empty; platform administration will reject all accounts.");
 const app = createApp({
   adminAuth: getAuth(adminApp),
   usageStore: createFirestoreUsageStore(db, FieldValue),
@@ -69,7 +68,6 @@ const app = createApp({
   lineHistoryStore,
   lineLibraryStore,
   adminStore: createAdminStore({ db, auth: getAuth(adminApp), FieldValue }),
-  adminUids,
   adminEmails,
   billingService: createPaystackBillingService({
     db,

@@ -2090,22 +2090,28 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .account-settings-grid .subscription-plan-renewal span { padding: 0 3px; color: #677487; }
 .admin-settings-link {
   display: inline-flex;
-  min-height: 42px;
+  min-height: 46px;
   align-items: center;
   justify-content: center;
   gap: 8px;
   margin-top: 8px;
-  padding: 0 16px;
-  border: 1px solid #294c78;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #173967, #0d2546);
-  box-shadow: 0 8px 20px #18396225, inset 0 1px #ffffff30;
-  color: white;
+  padding: 0 13px 0 16px;
+  border: 1.5px solid #183c65;
+  border-radius: 14px;
+  background: linear-gradient(105deg, #fff 0%, #fff 66%, #f0f3f7 78%, #91a1b5 90%, #102e52 100%);
+  box-shadow: 0 8px 20px #18396220, inset 0 1px #ffffff;
+  color: #173958;
   font-size: 12px;
   font-weight: 700;
   text-decoration: none;
 }
-.admin-settings-link:hover { background: linear-gradient(135deg, #21477b, #14335a); }
+.admin-settings-link svg:first-child { color: #234c74; }
+.admin-settings-link svg:last-child { margin-left: 4px; color: #fff; }
+.admin-settings-link:hover {
+  border-color: #102e52;
+  background: linear-gradient(105deg, #fff 0%, #fff 61%, #e9eef4 76%, #8295ad 90%, #0b2545 100%);
+  color: #102e52;
+}
 
 @media (min-width: 761px) {
   .dashboard-main { transition: width .24s ease, margin-left .24s ease; }

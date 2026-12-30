@@ -23,7 +23,6 @@ async function createHarness({
   previousLines = [],
   libraryLines,
   generatedResponses,
-  adminUids = new Set(),
   adminEmails = new Set(),
   authUser = { uid: "user-1", email: "user@example.com", email_verified: false },
 } = {}) {
@@ -138,7 +137,6 @@ async function createHarness({
       async reportedProposal() { return null; },
       async unpublishReportedProposal() { return { proposalId: "proposal-1", status: "draft" }; },
     },
-    adminUids,
     adminEmails,
     billingService: billingService ? {
       async startCheckout(input) {
@@ -226,28 +224,25 @@ test("Firebase verification outages are reported as service errors", async () =>
   assert.equal((await request("/api/usage", { auth: "valid-token" })).status, 503);
 });
 
-test("admin endpoints require a verified uid on the server allowlist", async () => {
+test("admin endpoints require the verified owner email on the server allowlist", async () => {
   const unauthorized = await createHarness();
-  assert.equal((await unauthorized.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
+  const denied = await unauthorized.request("/api/admin/overview", { auth: "valid-token" });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "ADMIN_EMAIL_NOT_ALLOWLISTED");
 
-  const authorized = await createHarness({ adminUids: new Set(["user-1"]) });
+  const authorized = await createHarness({
+    adminEmails: new Set(["user@example.com"]),
+    authUser: { uid: "user-1", email: "User@Example.com", email_verified: true },
+  });
   const response = await authorized.request("/api/admin/overview", { auth: "valid-token" });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).users, 2);
 });
 
-test("configured admin email allowlist grants only the verified matching account", async () => {
-  const allowed = await createHarness({
-    adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
-    adminUids: new Set(["another-admin-uid"]),
-    authUser: { uid: "owner-uid", email: "Fotsiemmanuel397@gmail.com", email_verified: true },
-  });
-  assert.equal((await allowed.request("/api/admin/overview", { auth: "valid-token" })).status, 200);
-
+test("only the verified matching admin email is authorized", async () => {
   const otherAccount = await createHarness({
     adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
-    adminUids: new Set(["another-admin-uid"]),
-    authUser: { uid: "another-admin-uid", email: "other@example.com", email_verified: true },
+    authUser: { uid: "other-uid", email: "other@example.com", email_verified: true },
   });
   assert.equal((await otherAccount.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
 
@@ -255,11 +250,22 @@ test("configured admin email allowlist grants only the verified matching account
     adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
     authUser: { uid: "owner-uid", email: "fotsiemmanuel397@gmail.com", email_verified: false },
   });
-  assert.equal((await unverified.request("/api/admin/overview", { auth: "valid-token" })).status, 403);
+  const denied = await unverified.request("/api/admin/overview", { auth: "valid-token" });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "ADMIN_EMAIL_UNVERIFIED");
+
+  const authorized = await createHarness({
+    adminEmails: new Set(["fotsiemmanuel397@gmail.com"]),
+    authUser: { uid: "owner-uid", email: "Fotsiemmanuel397@gmail.com", email_verified: true },
+  });
+  assert.equal((await authorized.request("/api/admin/overview", { auth: "valid-token" })).status, 200);
 });
 
 test("admin line import validates the CSV and style before storage", async () => {
-  const { request } = await createHarness({ adminUids: new Set(["user-1"]) });
+  const { request } = await createHarness({
+    adminEmails: new Set(["user@example.com"]),
+    authUser: { uid: "user-1", email: "user@example.com", email_verified: true },
+  });
   const invalid = await request("/api/admin/lines/import", {
     method: "POST",
     auth: "valid-token",

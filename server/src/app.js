@@ -38,7 +38,6 @@ export function createApp({
   lineHistoryStore,
   lineLibraryStore,
   adminStore,
-  adminUids = new Set(),
   adminEmails = new Set(),
   billingService,
   aiClient,
@@ -111,13 +110,18 @@ export function createApp({
     }
   });
 
-  const isAdmin = (user) => adminEmails.size
-    ? user.email_verified === true && adminEmails.has(user.email?.toLocaleLowerCase("en") || "")
-    : adminUids.has(user.uid);
+  const isAdmin = (user) => user.email_verified === true
+    && adminEmails.has(user.email?.trim().toLocaleLowerCase("en") || "");
 
   app.use("/api/admin", (req, res, next) => {
     if (!isAdmin(req.user)) {
-      res.status(403).json({ error: "This account is not authorized to access platform administration." });
+      const matchingEmail = adminEmails.has(req.user.email?.trim().toLocaleLowerCase("en") || "");
+      res.status(403).json({
+        error: matchingEmail
+          ? "Verify this email in Firebase Authentication, then sign out and back in before opening the admin portal."
+          : "This verified account is not on the Render API admin email allowlist. Set ADMIN_EMAILS to the exact owner email and redeploy the API.",
+        code: matchingEmail ? "ADMIN_EMAIL_UNVERIFIED" : "ADMIN_EMAIL_NOT_ALLOWLISTED",
+      });
       return;
     }
     if (!adminStore || !lineLibraryStore) {
@@ -141,7 +145,7 @@ export function createApp({
       const page = await adminStore.listUsers(req.query.cursor, req.query.limit);
       res.json({ ...page, items: page.items.map((user) => ({
         ...user,
-        isAdmin: isAdmin({ uid: user.uid, email: user.email, email_verified: user.emailVerified }),
+        isAdmin: isAdmin({ email: user.email, email_verified: user.emailVerified }),
       })) });
     } catch (error) {
       logger.error("Could not load the admin user list.", error);
@@ -155,7 +159,7 @@ export function createApp({
       res.status(400).json({ error: "Choose a valid user account status." });
       return;
     }
-    if (req.body.disabled && (req.params.uid === req.user.uid || (!adminEmails.size && adminUids.has(req.params.uid)))) {
+    if (req.body.disabled && req.params.uid === req.user.uid) {
       res.status(403).json({ error: "Administrator accounts cannot be disabled from this portal." });
       return;
     }
