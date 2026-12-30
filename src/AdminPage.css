@@ -304,6 +304,19 @@
 .admin-access-card > svg { color: #254e78; }
 .admin-access-card h1 { color: #102c4c; }
 .admin-access-card p { color: #526b83; }
+.admin-access-card .admin-access-error {
+  margin: 0 0 14px;
+  padding: 13px 15px;
+  border: 1px solid rgba(143, 44, 69, .27);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .75);
+  color: #792c42;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.admin-access-card p code { padding: 2px 5px; border-radius: 5px; background: rgba(24, 59, 96, .08); color: #173e65; font-size: .9em; }
 
 @media (max-width: 900px) {
   .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

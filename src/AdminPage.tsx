@@ -221,7 +221,8 @@ export default function AdminPage() {
 
   if (authorized === false) return <main className="admin-page"><div className="admin-glass admin-access-card">
     <LockKeyhole size={32} /><h1>Admin access only</h1>
-    <p>This admin portal is limited to the verified owner email. In Render, confirm <code>ADMIN_EMAILS</code> is exactly <code>fotsiemmanuel397@gmail.com</code>, then redeploy the API. Also verify that email in Firebase Authentication and sign out and back in.</p>
+    <p className="admin-access-error" role="alert">{error || "The API denied admin access without returning a reason. Confirm the API service is deployed and configured."}</p>
+    <p>Owner access requires <code>ADMIN_EMAILS</code> to match <code>fotsiemmanuel397@gmail.com</code> on the Render API and that email to be verified in Firebase Authentication. After changing either setting, redeploy the API and sign out and back in.</p>
     <Link to="/dashboard" className="admin-pink-button"><ArrowLeft size={16} /> Back to your studio</Link>
   </div></main>;
 
