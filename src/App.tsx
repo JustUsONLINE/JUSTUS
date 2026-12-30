@@ -524,7 +524,7 @@ function SettingsPage({ user }: { user: User }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const showAdminLink = user.emailVerified && user.email?.toLocaleLowerCase("en") === "fotsiemmanuel397@gmail.com";
+  const showAdminLink = user.email?.toLocaleLowerCase("en") === "fotsiemmanuel397@gmail.com";
   useEffect(() => {
     let active = true;
     fetchUserPhoneNumber(user.uid)
