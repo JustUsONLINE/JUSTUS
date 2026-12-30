@@ -2,8 +2,10 @@ import { auth } from "./firebase";
 
 export type PickupLineStyle = "romantic" | "funny" | "smooth" | "flirty" | "ghanaian-pidgin";
 export type PickupUsage = { used: number; limit: number; remaining: number; resetAt: string };
+export type PickupAccess = { allowed: boolean; reason?: string; plan: string | null; expiresAt: string | null; freeUseAvailable: boolean };
 type PickupResponse = { lines: string[]; usage: PickupUsage };
 type PickupFollowUpResponse = { line: string; usage: PickupUsage };
+type PickupUsageResponse = { usage: PickupUsage; access: PickupAccess };
 
 const apiBase = import.meta.env.VITE_PICKUP_API_URL?.trim().replace(/\/+$/, "");
 
@@ -15,9 +17,9 @@ export class PickupLineApiError extends Error {
 }
 
 async function request<T>(path: string, body?: Record<string, string>): Promise<T> {
-  if (!apiBase) throw new Error("Pickup lines are not configured yet. Please try again later.");
+  if (!apiBase) throw new Error("The JustUs API is not configured yet. Please try again later.");
   const user = auth?.currentUser;
-  if (!user) throw new Error("Sign in to generate pickup lines.");
+  if (!user) throw new Error("Sign in to continue.");
   const token = await user.getIdToken();
   let response: Response;
   try {
@@ -47,7 +49,11 @@ async function request<T>(path: string, body?: Record<string, string>): Promise<
 }
 
 export function getPickupUsage() {
-  return request<{ usage: PickupUsage }>("/api/usage");
+  return request<PickupUsageResponse>("/api/usage");
+}
+
+export function requestPickupApi<T>(path: string, body: Record<string, string>) {
+  return request<T>(path, body);
 }
 
 export function generatePickupLines(style: PickupLineStyle, context: string) {

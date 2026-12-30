@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Check, Copy, Heart, LoaderCircle, MessageCircle, Quote, RefreshCw, Send } from "lucide-react";
-import { generatePickupFollowUp, generatePickupLines, getPickupUsage, PickupLineApiError, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
+import { Link } from "react-router-dom";
+import { generatePickupFollowUp, generatePickupLines, getPickupUsage, PickupLineApiError, type PickupAccess, type PickupLineStyle, type PickupUsage } from "./pickupLineApi";
 import "./PickupLines.css";
 
 const styles: { id: PickupLineStyle; name: string }[] = [
@@ -19,6 +20,8 @@ export default function PickupLines() {
   const [lines, setLines] = useState<string[]>([]);
   const [followUpLine, setFollowUpLine] = useState("");
   const [usage, setUsage] = useState<PickupUsage | null>(null);
+  const [access, setAccess] = useState<PickupAccess | null>(null);
+  const [subscriptionRequired, setSubscriptionRequired] = useState(false);
   const [loading, setLoading] = useState(false);
   const [followUpLoading, setFollowUpLoading] = useState(false);
   const [error, setError] = useState("");
@@ -26,8 +29,11 @@ export default function PickupLines() {
 
   useEffect(() => {
     let active = true;
-    getPickupUsage().then(({ usage: currentUsage }) => {
-      if (active) setUsage(currentUsage);
+    getPickupUsage().then(({ usage: currentUsage, access: currentAccess }) => {
+      if (active) {
+        setUsage(currentUsage);
+        setAccess(currentAccess);
+      }
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "Could not check your daily generations.");
     });
@@ -39,13 +45,16 @@ export default function PickupLines() {
     if (loading || followUpLoading || usage?.remaining === 0) return;
     setLoading(true);
     setError("");
+    setSubscriptionRequired(false);
     setCopiedLine(null);
     try {
       const result = await generatePickupLines(style, context.trim());
       setLines(result.lines);
       setUsage(result.usage);
+      if (access?.freeUseAvailable) setAccess({ ...access, allowed: false, freeUseAvailable: false, reason: "free-use-exhausted" });
     } catch (reason) {
       if (reason instanceof PickupLineApiError && reason.usage) setUsage(reason.usage);
+      if (reason instanceof PickupLineApiError && reason.status === 403) setSubscriptionRequired(true);
       setError(reason instanceof Error ? reason.message : "Could not generate pickup lines. Please try again.");
     } finally {
       setLoading(false);
@@ -57,14 +66,17 @@ export default function PickupLines() {
     if (loading || followUpLoading || usage?.remaining === 0 || !recipientReply.trim()) return;
     setFollowUpLoading(true);
     setError("");
+    setSubscriptionRequired(false);
     setCopiedLine(null);
     setFollowUpLine("");
     try {
       const result = await generatePickupFollowUp(style, recipientReply.trim(), sentLine.trim());
       setFollowUpLine(result.line);
       setUsage(result.usage);
+      if (access?.freeUseAvailable) setAccess({ ...access, allowed: false, freeUseAvailable: false, reason: "free-use-exhausted" });
     } catch (reason) {
       if (reason instanceof PickupLineApiError && reason.usage) setUsage(reason.usage);
+      if (reason instanceof PickupLineApiError && reason.status === 403) setSubscriptionRequired(true);
       setError(reason instanceof Error ? reason.message : "Could not generate a follow-up. Please try again.");
     } finally {
       setFollowUpLoading(false);
@@ -115,7 +127,7 @@ export default function PickupLines() {
         />
         <div className="pickup-form-footer">
           <p>{context.length}/120 · No names needed</p>
-          <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0}>
+          <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0 || access?.allowed === false}>
             {loading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding the words…</> : lines.length ? <><RefreshCw size={16} /> Generate five more</> : <><Quote size={17} /> Generate five lines</>}
           </button>
         </div>
@@ -126,7 +138,10 @@ export default function PickupLines() {
           <div><h2>Your lines</h2></div>
           {usage && <span className="pickup-usage">{usage.remaining} of {usage.limit} left today</span>}
         </div>
-        {error && <p className="pickup-error" role="alert">{error}</p>}
+        {error && <p className="pickup-error" role="alert">{error}{subscriptionRequired && <> <Link to="/plans">View plans</Link></>}</p>}
+        {access?.allowed === false && <p className="pickup-error" role="status">{access.reason === "plan-excludes-rizz-room"
+          ? "Your current Starter plan does not include The Rizz Room."
+          : "Your free Rizz Room generation has been used."} <Link to="/plans">Choose a plan</Link> to keep going.</p>}
         {lines.length > 0 ? <>
           <ol className="pickup-line-list">{lines.map((line, index) => <li key={`${index}-${line}`}>
             <span className="pickup-line-number">0{index + 1}</span>
@@ -178,7 +193,7 @@ export default function PickupLines() {
           />
           <div className="pickup-followup-footer">
             <p>Uses one of your remaining daily generations. JustUs doesn’t save your pasted messages.</p>
-            <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0 || !recipientReply.trim()}>
+            <button className="pickup-generate" type="submit" disabled={loading || followUpLoading || usage?.remaining === 0 || access?.allowed === false || !recipientReply.trim()}>
               {followUpLoading ? <><LoaderCircle size={17} className="pickup-spin" /> Finding your next line…</> : <><Send size={17} /> Generate a reply</>}
             </button>
           </div>

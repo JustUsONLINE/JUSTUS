@@ -12,6 +12,55 @@ service cloud.firestore {
     function proposalDoc(proposalId) {
       return /databases/$(database)/documents/proposals/$(proposalId);
     }
+    function subscriptionDoc(uid) {
+      return /databases/$(database)/documents/subscriptions/$(uid);
+    }
+    function experienceUseDoc(uid, experienceType) {
+      return /databases/$(database)/documents/featureUsage/$(uid)/experiences/$(experienceType);
+    }
+    function subscriptionActive() {
+      return signedIn()
+        && exists(subscriptionDoc(request.auth.uid))
+        && ((get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.expiresAt > request.time)
+          || (get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) <= request.time
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("expiresAt", null) is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("expiresAt", null) > request.time));
+    }
+    function hasExperiencesAccess() {
+      return subscriptionActive()
+        && ((get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.expiresAt > request.time
+            && (get(subscriptionDoc(request.auth.uid)).data.plan in ["plus", "pro"]
+              || (get(subscriptionDoc(request.auth.uid)).data.plan == "starter"
+                && get(subscriptionDoc(request.auth.uid)).data.starterAccess == "experiences")))
+          || (get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) <= request.time
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("expiresAt", null) is timestamp
+            && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("expiresAt", null) > request.time
+            && (get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("plan", "") in ["plus", "pro"]
+              || (get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("plan", "") == "starter"
+                && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("starterAccess", "") == "experiences"))));
+    }
+    function freeExperienceUseExists(proposalId, experienceType) {
+      return exists(experienceUseDoc(request.auth.uid, experienceType))
+        && get(experienceUseDoc(request.auth.uid, experienceType)).data.proposalId == proposalId;
+    }
+    function freeExperienceUseExistsAfter(proposalId, experienceType) {
+      return existsAfter(experienceUseDoc(request.auth.uid, experienceType))
+        && getAfter(experienceUseDoc(request.auth.uid, experienceType)).data.proposalId == proposalId
+        && getAfter(experienceUseDoc(request.auth.uid, experienceType)).data.experienceType == experienceType;
+    }
+    function canManageExperience(proposalId, experienceType) {
+      return hasExperiencesAccess()
+        || (!subscriptionActive() && freeExperienceUseExists(proposalId, experienceType));
+    }
+    function canViewExperienceData(proposalId) {
+      let proposal = get(proposalDoc(proposalId)).data;
+      return owns(proposalId)
+        && canManageExperience(proposalId, proposal.get("experienceType", "romance"));
+    }
     function reservationDoc(slug) {
       return /databases/$(database)/documents/slugReservations/$(slug);
     }
@@ -121,8 +170,45 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read, create, update: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.keys().hasOnly([
+          "uid", "displayName", "email", "phoneNumber", "photoURL", "createdAt", "updatedAt"
+        ]);
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "displayName", "email", "phoneNumber", "photoURL", "updatedAt"
+        ]);
       allow delete: if false;
+    }
+
+    match /subscriptions/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /featureUsage/{uid}/experiences/{experienceType} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && experienceType in ["romance", "apology", "birthday", "closure", "page"]
+        && !subscriptionActive()
+        && !exists(experienceUseDoc(uid, experienceType))
+        && request.resource.data.keys().hasOnly(["proposalId", "experienceType", "usedAt"])
+        && request.resource.data.experienceType == experienceType
+        && request.resource.data.proposalId is string
+        && existsAfter(proposalDoc(request.resource.data.proposalId))
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.ownerId == uid
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.status == "draft"
+        && getAfter(proposalDoc(request.resource.data.proposalId)).data.experienceType == experienceType;
+      allow update, delete: if false;
+    }
+
+    match /featureUsage/{uid}/products/{productId} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
     }
 
     match /proposals/{proposalId} {
@@ -130,6 +216,8 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == "draft"
         && request.resource.data.slug == ""
+        && (hasExperiencesAccess()
+          || freeExperienceUseExistsAfter(proposalId, request.resource.data.get("experienceType", "romance")))
         && validProposal(request.resource.data);
       allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
       allow update: if signedIn()
@@ -140,12 +228,20 @@ service cloud.firestore {
             && request.resource.data.status == "draft"
             && request.resource.data.slug == resource.data.slug
             && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
+            && (hasExperiencesAccess()
+              || (!subscriptionActive()
+                && request.resource.data.get("experienceType", "romance") == resource.data.get("experienceType", "romance")
+                && canManageExperience(proposalId, resource.data.get("experienceType", "romance"))))
             && validProposal(request.resource.data))
           || (resource.data.status == "published"
             && request.resource.data.status == "published"
             && request.resource.data.slug == resource.data.slug
             && request.resource.data.get("publishedAt", null) == resource.data.get("publishedAt", null)
             && request.resource.data.updatedAt != resource.data.updatedAt
+            && (hasExperiencesAccess()
+              || (!subscriptionActive()
+                && request.resource.data.get("experienceType", "romance") == resource.data.get("experienceType", "romance")
+                && canManageExperience(proposalId, resource.data.get("experienceType", "romance"))))
             && validProposal(request.resource.data)
             && existsAfter(publicDoc(resource.data.slug))
             && getAfter(publicDoc(resource.data.slug)).data.updatedAt == request.resource.data.updatedAt)
@@ -157,6 +253,7 @@ service cloud.firestore {
             && request.resource.data.slug is string
             && request.resource.data.slug.size() >= 3
             && request.resource.data.slug.size() <= 60
+            && canManageExperience(proposalId, resource.data.get("experienceType", "romance"))
             && existsAfter(publicDoc(request.resource.data.slug))
             && existsAfter(reservationDoc(request.resource.data.slug))
             && getAfter(reservationDoc(request.resource.data.slug)).data.proposalId == proposalId
@@ -228,7 +325,7 @@ service cloud.firestore {
     }
 
     match /proposalAnalytics/{proposalId} {
-      allow read: if owns(proposalId);
+      allow read: if canViewExperienceData(proposalId);
       allow write: if false;
       allow delete: if owns(proposalId);
     }
@@ -236,8 +333,8 @@ service cloud.firestore {
     match /proposalResponses/{responseId} {
       allow get: if !exists(/databases/$(database)/documents/proposalResponses/$(responseId))
         || publicExperience(resource.data.slug, resource.data.proposalId)
-        || (signedIn() && owns(resource.data.proposalId));
-      allow list: if signedIn() && owns(resource.data.proposalId);
+        || canViewExperienceData(resource.data.proposalId);
+      allow list: if canViewExperienceData(resource.data.proposalId);
       allow create: if request.resource.data.proposalId is string
         && request.resource.data.slug is string
         && request.resource.data.visitorId is string
@@ -293,8 +390,7 @@ service cloud.firestore {
           || request.time >= resource.data.lastViewedAt + duration.value(30, "m"));
       allow get: if !exists(/databases/$(database)/documents/proposalVisitors/$(visitorId))
         || publicExperience(resource.data.slug, resource.data.proposalId)
-        || (signedIn() && owns(resource.data.proposalId));
-      allow list: if signedIn() && owns(resource.data.proposalId);
+        || canViewExperienceData(resource.data.proposalId);
       allow delete: if signedIn() && owns(resource.data.proposalId);
     }
 

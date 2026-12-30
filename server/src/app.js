@@ -21,7 +21,7 @@ const invalidTokenCodes = new Set([
 ]);
 const GENERATION_TIMEOUT_MS = 60_000;
 
-export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigins, dailyLimit, logger = console }) {
+export function createApp({ adminAuth, usageStore, accessStore, billingService, aiClient, model, allowedOrigins, dailyLimit, logger = console }) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -34,7 +34,13 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
     }
     cors({ origin: origin || false, methods: ["GET", "POST", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"] })(req, res, next);
   });
-  app.use(express.json({ limit: "8kb", strict: true }));
+  app.use(express.json({
+    limit: "8kb",
+    strict: true,
+    verify(req, _res, buffer) {
+      req.rawBody = Buffer.from(buffer);
+    },
+  }));
   app.use("/api", rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 30,
@@ -44,6 +50,21 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
   }));
 
   app.get("/health", (_req, res) => res.json({ ok: true, service: "pickup-line-generator" }));
+
+  app.post("/api/billing/webhook", async (req, res) => {
+    if (!billingService) {
+      res.status(503).json({ error: "Payments are not configured on the server yet." });
+      return;
+    }
+    try {
+      const result = await billingService.handleWebhook(req.rawBody, req.get("x-paystack-signature"));
+      res.status(result.status).send(result.message || "");
+    } catch (error) {
+      logger.error("Could not process the Paystack webhook.", error);
+      res.status(error?.code === "PAYSTACK_NOT_CONFIGURED" ? 503 : 500)
+        .json({ error: "Payment confirmation could not be processed. Paystack may retry this event." });
+    }
+  });
 
   app.use("/api", async (req, res, next) => {
     const authorization = req.get("authorization") || "";
@@ -65,9 +86,76 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
     }
   });
 
+  app.post("/api/billing/checkout", async (req, res) => {
+    if (!billingService) {
+      res.status(503).json({ error: "Payments are not configured on the server yet." });
+      return;
+    }
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)
+      || Object.keys(req.body).some((key) => key !== "planId")
+      || typeof req.body.planId !== "string") {
+      res.status(400).json({ error: "Choose one of the available plans." });
+      return;
+    }
+    try {
+      const result = await billingService.startCheckout({
+        uid: req.user.uid,
+        email: req.user.email,
+        planId: req.body.planId,
+        origin: req.get("origin") || "",
+      });
+      res.json(result);
+    } catch (error) {
+      const status = {
+        INVALID_PLAN: 400,
+        INVALID_EMAIL: 400,
+        ORIGIN_NOT_ALLOWED: 403,
+        CHECKOUT_IN_PROGRESS: 409,
+        PLAN_ALREADY_QUEUED: 409,
+        CHECKOUT_RATE_LIMIT: 429,
+        PAYSTACK_NOT_CONFIGURED: 503,
+      }[error?.code] || 502;
+      if (status >= 500) logger.error("Could not start Paystack checkout.", error);
+      res.status(status).json({ error: error instanceof Error ? error.message : "Could not start Paystack checkout." });
+    }
+  });
+
+  app.post("/api/billing/verify", async (req, res) => {
+    if (!billingService) {
+      res.status(503).json({ error: "Payments are not configured on the server yet." });
+      return;
+    }
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)
+      || Object.keys(req.body).some((key) => key !== "reference")
+      || typeof req.body.reference !== "string") {
+      res.status(400).json({ error: "The Paystack reference is invalid." });
+      return;
+    }
+    try {
+      const result = await billingService.verifyCheckout({ reference: req.body.reference, uid: req.user.uid });
+      res.json(result);
+    } catch (error) {
+      const status = {
+        INVALID_REFERENCE: 400,
+        PAYMENT_NOT_FOUND: 404,
+        PAYMENT_FORBIDDEN: 403,
+        PAYMENT_NOT_PENDING: 409,
+        PAYMENT_NOT_CONFIRMED: 409,
+        PLAN_ALREADY_QUEUED: 409,
+        PAYSTACK_NOT_CONFIGURED: 503,
+      }[error?.code] || 502;
+      if (status >= 500) logger.error("Could not verify Paystack payment.", error);
+      res.status(status).json({ error: error instanceof Error ? error.message : "Could not verify the payment." });
+    }
+  });
+
   app.get("/api/usage", async (req, res) => {
     try {
-      res.json({ usage: await usageStore.get(req.user.uid, dailyLimit) });
+      const [usage, access] = await Promise.all([
+        usageStore.get(req.user.uid, dailyLimit),
+        accessStore.get(req.user.uid),
+      ]);
+      res.json({ usage, access });
     } catch (error) {
       logger.error("Could not read pickup-line usage.", error);
       res.status(503).json({ error: "Could not check your daily generations. Please try again." });
@@ -94,15 +182,44 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
       return;
     }
 
+    let accessReservation;
+    try {
+      accessReservation = await accessStore.reserve(req.user.uid);
+    } catch (error) {
+      logger.error("Could not reserve Rizz Room access.", error);
+      res.status(503).json({ error: "Could not check your Rizz Room access. Please try again." });
+      return;
+    }
+    if (!accessReservation.allowed) {
+      const hasDifferentPlan = accessReservation.reason === "plan-excludes-rizz-room";
+      res.status(403).json({
+        code: "SUBSCRIPTION_REQUIRED",
+        error: hasDifferentPlan
+          ? "Your current Starter plan does not include The Rizz Room. Choose another plan to unlock it."
+          : "You’ve used your one free Rizz Room generation. Choose a plan to keep the conversation going.",
+      });
+      return;
+    }
+
     let reservation;
     try {
       reservation = await usageStore.reserve(req.user.uid, dailyLimit);
     } catch (error) {
+      try {
+        await accessStore.refund(req.user.uid, accessReservation);
+      } catch (refundError) {
+        logger.error("Failed to release a Rizz Room access reservation.", refundError);
+      }
       logger.error("Could not reserve pickup-line usage.", error);
       res.status(503).json({ error: "Could not check your daily generations. Please try again." });
       return;
     }
     if (!reservation.allowed) {
+      try {
+        await accessStore.refund(req.user.uid, accessReservation);
+      } catch (refundError) {
+        logger.error("Failed to release a Rizz Room access reservation.", refundError);
+      }
       res.status(429).json({ error: "You’ve used all your pickup-line generations for today. Come back after midnight UTC.", code: "DAILY_LIMIT_REACHED", usage: reservation.usage });
       return;
     }
@@ -137,6 +254,7 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
         && (typeof parsed.line !== "string" || !parsed.line.trim() || parsed.line.length > 300)) {
         throw new Error("The AI returned an invalid pickup-line response.");
       }
+      await accessStore.commit(req.user.uid, accessReservation);
       res.json(kind === "lines"
         ? { lines: parsed.lines.map((line) => line.trim()), usage: reservation.usage }
         : { line: parsed.line.trim(), usage: reservation.usage });
@@ -147,6 +265,12 @@ export function createApp({ adminAuth, usageStore, aiClient, model, allowedOrigi
       } catch (refundError) {
         refunded = false;
         logger.error("Failed to refund an unsuccessful pickup-line generation.", refundError);
+      }
+      try {
+        await accessStore.refund(req.user.uid, accessReservation);
+      } catch (refundError) {
+        refunded = false;
+        logger.error("Failed to refund an unsuccessful Rizz Room access reservation.", refundError);
       }
       logger.error("Pickup-line generation failed.", {
         name: error?.name,

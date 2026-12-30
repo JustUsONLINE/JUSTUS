@@ -22,3 +22,5 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_BASE64
         sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false

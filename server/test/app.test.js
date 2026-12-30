@@ -18,8 +18,10 @@ async function createHarness({
   modelFailure = false,
   refundFailure = false,
   authFailure = false,
+  accessDenied = false,
+  billingService,
 } = {}) {
-  const state = { used: 0, reserves: 0, refunds: 0, modelCalls: 0, model: null, schema: null };
+  const state = { used: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [] };
   const usage = () => ({ used: state.used, limit, remaining: Math.max(0, limit - state.used), resetAt: "2026-01-02T00:00:00.000Z" });
   const app = createApp({
     adminAuth: {
@@ -30,7 +32,7 @@ async function createHarness({
           error.code = "auth/invalid-id-token";
           throw error;
         }
-        return { uid: "user-1" };
+        return { uid: "user-1", email: "user@example.com" };
       },
     },
     usageStore: {
@@ -47,6 +49,29 @@ async function createHarness({
         state.used -= 1;
       },
     },
+    accessStore: {
+      async get() { return { allowed: !accessDenied, freeUseAvailable: !accessDenied }; },
+      async reserve() {
+        state.accessReserves += 1;
+        return accessDenied ? { allowed: false, reason: "free-use-exhausted" } : { allowed: true, paid: false, reservationId: "reservation-1" };
+      },
+      async commit() { state.accessCommits += 1; },
+      async refund() { state.accessRefunds += 1; },
+    },
+    billingService: billingService ? {
+      async startCheckout(input) {
+        state.billingCalls.push({ operation: "checkout", ...input });
+        return billingService.startCheckout(input);
+      },
+      async verifyCheckout(input) {
+        state.billingCalls.push({ operation: "verify", ...input });
+        return billingService.verifyCheckout(input);
+      },
+      async handleWebhook(rawBody, signature) {
+        state.billingCalls.push({ operation: "webhook", rawBody: rawBody.toString(), signature });
+        return billingService.handleWebhook(rawBody, signature);
+      },
+    } : undefined,
     aiClient: {
       async generateContent(options) {
         state.modelCalls += 1;
@@ -152,6 +177,20 @@ test("follow-up generation responds to the reply and charges one generation", as
   assert.match(state.schema.prompt, /sweetest thing anyone's said/);
   assert.match(state.schema.prompt, /easy, genuine opening/i);
   assert.equal(state.modelCalls, 1);
+  assert.equal(state.accessCommits, 1);
+});
+
+test("exhausted free Rizz Room access blocks generation without consuming daily quota", async () => {
+  const { request, state } = await createHarness({ accessDenied: true });
+  const response = await request("/api/generate", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ style: "romantic" }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "SUBSCRIPTION_REQUIRED");
+  assert.equal(state.reserves, 0);
+  assert.equal(state.modelCalls, 0);
 });
 
 test("invalid follow-up replies do not consume quota", async () => {
@@ -290,4 +329,74 @@ test("requests from origins outside the exact allowlist are rejected", async () 
     headers: { Origin: "https://attacker.example" },
   });
   assert.equal(response.status, 403);
+});
+
+test("billing checkout requires authentication and validates its input", async () => {
+  const { request, state } = await createHarness({
+    billingService: { async startCheckout() { return { authorizationUrl: "https://checkout.paystack.com/test" }; } },
+  });
+  assert.equal((await request("/api/billing/checkout", { method: "POST", body: JSON.stringify({ planId: "plus" }) })).status, 401);
+  for (const body of [{}, { planId: "plus", amount: 1 }, { planId: 3 }]) {
+    assert.equal((await request("/api/billing/checkout", {
+      method: "POST", auth: "valid-token", body: JSON.stringify(body),
+    })).status, 400);
+  }
+  const response = await request("/api/billing/checkout", {
+    method: "POST",
+    auth: "valid-token",
+    headers: { Origin: origin },
+    body: JSON.stringify({ planId: "plus" }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(state.billingCalls[0], {
+    operation: "checkout", uid: "user-1", email: "user@example.com", planId: "plus", origin,
+  });
+});
+
+test("billing verification is authenticated and maps ownership errors", async () => {
+  const { request, state } = await createHarness({
+    billingService: {
+      async verifyCheckout({ uid }) {
+        const error = new Error("This payment reference belongs to another account.");
+        error.code = "PAYMENT_FORBIDDEN";
+        throw error;
+      },
+    },
+  });
+  assert.equal((await request("/api/billing/verify", {
+    method: "POST", body: JSON.stringify({ reference: "jus_" + "a".repeat(32) }),
+  })).status, 401);
+  assert.equal((await request("/api/billing/verify", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ reference: "test", extra: true }),
+  })).status, 400);
+  const response = await request("/api/billing/verify", {
+    method: "POST",
+    auth: "valid-token",
+    body: JSON.stringify({ reference: "jus_" + "a".repeat(32) }),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(state.billingCalls, [{
+    operation: "verify", reference: "jus_" + "a".repeat(32), uid: "user-1",
+  }]);
+});
+
+test("billing webhook accepts no Firebase token and delegates signature verification", async () => {
+  const { request, state } = await createHarness({
+    billingService: {
+      async handleWebhook(rawBody, signature) {
+        return { status: 200, message: "Payment verified." };
+      },
+    },
+  });
+  const response = await request("/api/billing/webhook", {
+    method: "POST",
+    headers: { "x-paystack-signature": "signature" },
+    body: JSON.stringify({ event: "charge.success" }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(state.billingCalls, [{
+    operation: "webhook",
+    rawBody: '{"event":"charge.success"}',
+    signature: "signature",
+  }]);
 });

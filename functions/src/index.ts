@@ -1,13 +1,35 @@
 import { createHash } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { onDocumentDeleted } from "firebase-functions/v2/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { defineSecret, defineString } from "firebase-functions/params";
+import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 
 initializeApp();
 const db = getFirestore();
 const callableOptions = { region: "us-central1", enforceAppCheck: false };
+const cloudinaryCloudName = defineString("CLOUDINARY_CLOUD_NAME");
+const cloudinaryApiKey = defineString("CLOUDINARY_API_KEY");
+const cloudinaryUploadPreset = defineString("CLOUDINARY_UPLOAD_PRESET");
+const cloudinaryApiSecret = defineSecret("CLOUDINARY_API_SECRET");
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+){0,7}$/;
+function subscriptionIsActive(subscription: FirebaseFirestore.DocumentData | undefined, now = Date.now()) {
+  if (!subscription) return false;
+  if (subscription.expiresAt instanceof Timestamp && subscription.expiresAt.toMillis() > now) return true;
+  const queuedPlan = subscription.queuedPlan;
+  return queuedPlan?.startsAt instanceof Timestamp && queuedPlan.startsAt.toMillis() <= now
+    && queuedPlan.expiresAt instanceof Timestamp && queuedPlan.expiresAt.toMillis() > now;
+}
+
+function hasExperiencesAccess(subscription: FirebaseFirestore.DocumentData | undefined, now = Date.now()) {
+  if (!subscription || !subscriptionIsActive(subscription, now)) return false;
+  const queuedPlan = subscription.queuedPlan;
+  const effective = subscription.expiresAt instanceof Timestamp && subscription.expiresAt.toMillis() > now
+    ? subscription
+    : queuedPlan;
+  return effective?.plan === "plus" || effective?.plan === "pro"
+    || effective?.plan === "starter" && effective.starterAccess === "experiences";
+}
 const themeIds = [
   "deep-darkness", "photo-memories", "award-ceremony",
   "premiere", "favourite-track", "movie-poster", "golden-ticket", "breaking-news",
@@ -31,6 +53,68 @@ function proposalId(value: unknown): string {
   return value;
 }
 
+export const signProposalUpload = onCall({ ...callableOptions, secrets: [cloudinaryApiSecret] }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to upload experience media.");
+  const id = proposalId(request.data?.proposalId);
+  const mediaKind = request.data?.mediaKind;
+  if (!["image", "music", "voice", "video"].includes(mediaKind)) {
+    throw new HttpsError("invalid-argument", "Choose a supported experience media type.");
+  }
+  const proposalSnapshot = await db.doc(`proposals/${id}`).get();
+  const proposal = proposalSnapshot.data();
+  if (!proposalSnapshot.exists || proposal?.ownerId !== request.auth.uid) {
+    throw new HttpsError("permission-denied", "You can only upload media to your own experience.");
+  }
+  const [subscriptionSnapshot, useSnapshot] = await Promise.all([
+    db.doc(`subscriptions/${request.auth.uid}`).get(),
+    db.doc(`featureUsage/${request.auth.uid}/experiences/${proposal.experienceType ?? "romance"}`).get(),
+  ]);
+  if (!hasExperiencesAccess(subscriptionSnapshot.data())
+    && (!useSnapshot.exists || useSnapshot.data()?.proposalId !== id)) {
+    throw new HttpsError("permission-denied", "Your current plan does not include experience media uploads.");
+  }
+  const mediaField = {
+    image: "backgroundImage",
+    music: "backgroundMusic",
+    voice: "voiceRecordingUrl",
+    video: "videoUrl",
+  }[mediaKind as "image" | "music" | "voice" | "video"];
+  const hasAccess = hasExperiencesAccess(subscriptionSnapshot.data());
+  if (!hasAccess && subscriptionIsActive(subscriptionSnapshot.data())) {
+    throw new HttpsError("permission-denied", "Your current plan does not include experience media uploads.");
+  }
+  if (!hasAccess && typeof proposal[mediaField] === "string" && proposal[mediaField]) {
+    throw new HttpsError("resource-exhausted", "Your free experience has already used this media slot.");
+  }
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = `users/${request.auth.uid}/proposals/${id}`;
+  const publicId = `proposal-${id}-${mediaKind}`;
+  const parameters = {
+    folder,
+    overwrite: String(hasAccess),
+    public_id: publicId,
+    timestamp: String(timestamp),
+    upload_preset: cloudinaryUploadPreset.value(),
+  };
+  const signatureString = Object.entries(parameters)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+  const signature = createHash("sha1").update(`${signatureString}${cloudinaryApiSecret.value()}`).digest("hex");
+  return {
+    cloudName: cloudinaryCloudName.value(),
+    apiKey: cloudinaryApiKey.value(),
+    uploadPreset: cloudinaryUploadPreset.value(),
+    signature,
+    timestamp,
+    folder,
+    publicId,
+    overwrite: hasAccess,
+    resourceType: mediaKind === "image" ? "image" : "video",
+  };
+});
+
 export const saveProposal = onCall(callableOptions, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to save this experience.");
   const proposal = request.data?.proposal;
@@ -50,7 +134,7 @@ export const saveProposal = onCall(callableOptions, async (request) => {
   }
 
   const experienceType = proposal.experienceType ?? "romance";
-  if (!["romance", "apology", "closure", "page"].includes(experienceType)) {
+  if (!["romance", "apology", "birthday", "closure", "page"].includes(experienceType)) {
     throw new HttpsError("invalid-argument", "Choose a valid experience type.");
   }
   if (typeof proposal.themeId !== "string" || !themeIds.includes(proposal.themeId)) {
@@ -113,7 +197,36 @@ export const saveProposal = onCall(callableOptions, async (request) => {
       musicAfterYes: settings.musicAfterYes === true,
     },
   };
-  await proposalRef.set(saved, { merge: true });
+  await db.runTransaction(async (transaction) => {
+    const usageRef = db.doc(`featureUsage/${request.auth!.uid}/experiences/${experienceType}`);
+    const [latestSnapshot, subscriptionSnapshot, usageSnapshot] = await Promise.all([
+      transaction.get(proposalRef),
+      transaction.get(db.doc(`subscriptions/${request.auth!.uid}`)),
+      transaction.get(usageRef),
+    ]);
+    const latest = latestSnapshot.data();
+    if (latest && latest.ownerId !== request.auth!.uid) {
+      throw new HttpsError("permission-denied", "You can only save your own experiences.");
+    }
+    const hasAccess = hasExperiencesAccess(subscriptionSnapshot.data());
+    if (!hasAccess && subscriptionIsActive(subscriptionSnapshot.data())) {
+      throw new HttpsError("permission-denied", "Your current plan does not include The Experiences.");
+    }
+    if (!latest && !hasAccess) {
+      if (usageSnapshot.exists) {
+        throw new HttpsError("resource-exhausted", "Your free use for this experience category has been used.");
+      }
+      transaction.create(usageRef, {
+        proposalId: id,
+        experienceType,
+        usedAt: Timestamp.now(),
+      });
+    } else if (latest && !hasAccess
+      && (latest.experienceType !== experienceType || !usageSnapshot.exists || usageSnapshot.data()?.proposalId !== id)) {
+      throw new HttpsError("permission-denied", "Subscribe to manage this experience.");
+    }
+    transaction.set(proposalRef, saved, { merge: true });
+  });
   return saved;
 });
 
@@ -153,6 +266,16 @@ export const fetchProposalAnalytics = onCall(callableOptions, async (request) =>
   const proposal = await db.doc(`proposals/${id}`).get();
   if (!proposal.exists || proposal.data()?.ownerId !== request.auth.uid) {
     throw new HttpsError("permission-denied", "You can only view analytics for your own experiences.");
+  }
+  const experienceType = proposal.data()?.experienceType ?? "romance";
+  const [subscription, freeUse] = await Promise.all([
+    db.doc(`subscriptions/${request.auth.uid}`).get(),
+    db.doc(`featureUsage/${request.auth.uid}/experiences/${experienceType}`).get(),
+  ]);
+  if (!hasExperiencesAccess(subscription.data())
+    && (subscriptionIsActive(subscription.data())
+      || !freeUse.exists || freeUse.data()?.proposalId !== id)) {
+    throw new HttpsError("permission-denied", "Subscribe to view these experience analytics.");
   }
   const analytics = await db.doc(`proposalAnalytics/${id}`).get();
   return analytics.exists ? analytics.data() : {};
@@ -219,6 +342,17 @@ export const publishProposal = onCall(callableOptions, async (request) => {
     const current = await transaction.get(proposalRef);
     if (!current.exists || current.data()?.ownerId !== request.auth!.uid) throw new HttpsError("permission-denied", "You can only publish your own proposals.");
     const data = current.data()!;
+    const experienceType = data.experienceType ?? "romance";
+    const usageRef = db.doc(`featureUsage/${request.auth!.uid}/experiences/${experienceType}`);
+    const [subscriptionSnapshot, usageSnapshot] = await Promise.all([
+      transaction.get(db.doc(`subscriptions/${request.auth!.uid}`)),
+      transaction.get(usageRef),
+    ]);
+    const hasAccess = hasExperiencesAccess(subscriptionSnapshot.data());
+    if (!hasAccess && (subscriptionIsActive(subscriptionSnapshot.data())
+      || !usageSnapshot.exists || usageSnapshot.data()?.proposalId !== proposalId)) {
+      throw new HttpsError("permission-denied", "Subscribe to publish this experience.");
+    }
     const title = publicText(data.title, "title", 80, true);
     const recipientName = publicText(data.recipientName, "recipient’s name", 70, true);
     const senderName = publicText(data.senderName, "your name", 70, true);
@@ -230,9 +364,9 @@ export const publishProposal = onCall(callableOptions, async (request) => {
     const congratulatoryMessage = publicText(data.congratulatoryMessage, "celebration message", 400);
     const signature = publicText(data.signature, "sign-off", 70);
     const relationshipType = publicText(data.relationshipType, "relationship type", 140);
-    const experienceType = data.experienceType === "apology" || data.experienceType === "closure" || data.experienceType === "page" ? data.experienceType : "romance";
-    const pageHeading = publicText(data.pageHeading ?? "", "page heading", 100, experienceType === "page");
-    const pageBody = publicText(data.pageBody ?? "", "page text", 6000, experienceType === "page");
+    const normalizedExperienceType = data.experienceType === "apology" || data.experienceType === "birthday" || data.experienceType === "closure" || data.experienceType === "page" ? data.experienceType : "romance";
+    const pageHeading = publicText(data.pageHeading ?? "", "page heading", 100, normalizedExperienceType === "page");
+    const pageBody = publicText(data.pageBody ?? "", "page text", 6000, normalizedExperienceType === "page");
     if (typeof data.themeId !== "string" || !themeIds.includes(data.themeId)) throw new HttpsError("failed-precondition", "Choose one of the available themes.");
     let reservationRef = db.doc(`slugReservations/${publishedSlug}`);
     let reservation = await transaction.get(reservationRef);
@@ -260,7 +394,7 @@ export const publishProposal = onCall(callableOptions, async (request) => {
       recipientName,
       senderName,
       relationshipType,
-      experienceType,
+      experienceType: normalizedExperienceType,
       proposalQuestion,
       introductionMessage,
       pageHeading,

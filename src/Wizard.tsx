@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ImagePlus, Link2, LoaderCircle, Music2, Smartphone, Monitor, Upload, Video } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ExperienceType, Proposal, ShareTemplateId } from "./types";
 import { emptyProposal, getProposalPartnerRole } from "./types";
 import { proposalFlowerOptions } from "./proposalFlowers";
@@ -61,6 +61,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const [saving, setSaving] = useState(false);
   const [savingStage, setSavingStage] = useState("");
   const [error, setError] = useState("");
+  const [needsPlan, setNeedsPlan] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const [music, setMusic] = useState<File | null>(null);
@@ -188,6 +189,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     setSaving(true);
     setProgress("Saving your draft…");
     setError("");
+    setNeedsPlan(false);
     try {
       let saved = await withTimeout(
         saveProposal(proposal, auth.currentUser, (id) => {
@@ -228,8 +230,10 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     } catch (reason) {
       if (reason instanceof Error) {
         const code = (reason as Error & { code?: string }).code;
-        if (code === "permission-denied") {
-          setError("Firestore rejected this save. Check that you’re signed in and that the latest Firestore rules are deployed, then retry.");
+        if (code === "permission-denied" || code === "resource-exhausted"
+          || /free (use|experience)|subscribe to manage/i.test(reason.message)) {
+          setError("Your current access doesn’t include this action, or your free use for this category has already been used.");
+          setNeedsPlan(true);
         } else if (code === "unavailable" || code === "network-request-failed") {
           setError("Firebase is unreachable right now. Check your connection and retry. Your experience is still open here.");
         } else {
@@ -335,7 +339,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
         <div className="step-track" aria-label={`Step ${step + 1} of ${steps.length}`}>
           {steps.map((label, index) => <button key={label} onClick={() => index < step && setStep(index)} className={`step-dot ${index === step ? "active" : ""} ${index < step ? "complete" : ""}`} aria-current={index === step ? "step" : undefined}><span>{index < step ? <Check size={14} /> : index + 1}</span><small>{label}</small></button>)}
         </div>
-        {error && <div className="inline-error" role="alert">{error}</div>}
+        {error && <div className="inline-error" role="alert">{error}{needsPlan && <> <Link to="/plans">View plans</Link></>}</div>}
         <section className="wizard-panel">
           {step === 0 && <>
             <div className="section-lead"><h2>{isPage ? "Name this page." : isRomance ? "Start with the names." : isBirthday ? "Who are we celebrating?" : "Who is this for?"}</h2>{isRomance ? <p>A few details to make this just for them.</p> : !isPage && <p>{isBirthday ? "Make their birthday feel personal." : "A personal message, sent with care."}</p>}</div>

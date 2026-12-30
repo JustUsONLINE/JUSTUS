@@ -8,10 +8,11 @@ import {
 import { onAuthStateChanged, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
 import {
-  fetchAnalytics, fetchProposals, fetchPublicProposal, fetchUserPhoneNumber, googleLogin, login, logout, register, removeProposal,
+  fetchAnalytics, fetchOwnedProposal, fetchProposals, fetchPublicProposal, fetchSubscription, fetchSubscriptionUsage, fetchUserPhoneNumber, googleLogin, login, logout, register, removeProposal,
   unpublishProposal, publishProposal, saveProposal, saveUserProfile,
 } from "./services";
 import type { ExperienceType, Proposal } from "./types";
+import type { SubscriptionRecord } from "./services";
 import { themes } from "./types";
 import TemplateArtwork from "./TemplateArtwork";
 import { ChatLauncher } from "./LiveChat";
@@ -19,6 +20,8 @@ import QRCodeDialog from "./QRCodeDialog";
 const ProposalExperience = lazy(() => import("./ProposalExperience"));
 const Wizard = lazy(() => import("./Wizard"));
 const PickupLines = lazy(() => import("./PickupLines"));
+const PricingPage = lazy(() => import("./Plans").then((module) => ({ default: module.PricingPage })));
+const PaymentReturnPage = lazy(() => import("./Plans").then((module) => ({ default: module.PaymentReturnPage })));
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -39,15 +42,17 @@ export default function App() {
     <Route path="/birthdays" element={user ? <Dashboard user={user} active="Birthdays" experienceFilter="birthday" /> : <Navigate to="/login" replace />} />
     <Route path="/breakup" element={user ? <Dashboard user={user} active="Breakup" experienceFilter="closure" /> : <Navigate to="/login" replace />} />
     <Route path="/pickup-lines" element={user ? <PickupLinesPage user={user} /> : <Navigate to="/login" replace />} />
+    <Route path="/plans" element={<PricingPage user={user} />} />
+    <Route path="/payment/return" element={<PaymentReturnPage user={user} />} />
     <Route path="/pages" element={user ? <Dashboard user={user} active="Pages" experienceFilter="page" /> : <Navigate to="/login" replace />} />
     <Route path="/templates" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/templates/:themeId" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
-    <Route path="/apologies/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="apology" /> : <Navigate to="/login" replace />} />
-    <Route path="/birthday/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="birthday" /> : <Navigate to="/login" replace />} />
-    <Route path="/breakup/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="closure" /> : <Navigate to="/login" replace />} />
-    <Route path="/pages/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="page" /> : <Navigate to="/login" replace />} />
-    <Route path="/proposals/new" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} experienceType="romance" /> : <Navigate to="/login" replace />} />
-    <Route path="/proposals/:id/edit" element={user ? <Wizard userId={user.uid} userName={user.displayName || ""} /> : <Navigate to="/login" replace />} />
+    <Route path="/apologies/new" element={user ? <ExperienceEditor user={user} experienceType="apology" /> : <Navigate to="/login" replace />} />
+    <Route path="/birthday/new" element={user ? <ExperienceEditor user={user} experienceType="birthday" /> : <Navigate to="/login" replace />} />
+    <Route path="/breakup/new" element={user ? <ExperienceEditor user={user} experienceType="closure" /> : <Navigate to="/login" replace />} />
+    <Route path="/pages/new" element={user ? <ExperienceEditor user={user} experienceType="page" /> : <Navigate to="/login" replace />} />
+    <Route path="/proposals/new" element={user ? <ExperienceEditor user={user} experienceType="romance" /> : <Navigate to="/login" replace />} />
+    <Route path="/proposals/:id/edit" element={user ? <ExperienceEditor user={user} /> : <Navigate to="/login" replace />} />
     <Route path="/analytics" element={user ? <AnalyticsPage user={user} /> : <Navigate to="/login" replace />} />
     <Route path="/settings" element={user ? <SettingsPage user={user} /> : <Navigate to="/login" replace />} />
     <Route path="/admin" element={user ? <AdminPage /> : <Navigate to="/login" replace />} />
@@ -64,7 +69,7 @@ function Home({ user }: { user: User | null }) {
   return <div className="home-page">
     <header className="site-header">
       <Link to="/" className="brand" aria-label="Just us home"><BrandLogo /></Link>
-      <div className="header-actions">{user ? <Link to="/dashboard" className="button-primary header-cta">My studio <ArrowRight size={15} /></Link> : <><Link to="/login" className="header-login">Log in</Link><Link to="/register" className="button-primary header-cta">Get started <ArrowRight size={15} /></Link></>}</div>
+      <div className="header-actions">{user ? <><Link to="/plans" className="header-login">Plans</Link><Link to="/dashboard" className="button-primary header-cta">My studio <ArrowRight size={15} /></Link></> : <><Link to="/plans" className="header-login">Plans</Link><Link to="/login" className="header-login">Log in</Link><Link to="/register" className="button-primary header-cta">Get started <ArrowRight size={15} /></Link></>}</div>
     </header>
     {!isFirebaseConfigured && <div className="setup-notice">Firebase is not configured. See .env.example to enable accounts and publishing.</div>}
     <main>
@@ -104,6 +109,7 @@ function Home({ user }: { user: User | null }) {
           <Link className="footer-shortcut" to={user ? "/proposals/new" : "/register"}>Romance <ArrowUpRight size={14} /></Link>
           <Link className="footer-shortcut" to={user ? "/apologies/new" : "/register"}>Apology <ArrowUpRight size={14} /></Link>
           <Link className="footer-shortcut" to={user ? "/breakup/new" : "/register"}>A thoughtful goodbye <ArrowUpRight size={14} /></Link>
+          <Link className="footer-shortcut" to="/plans">Plans and pricing <ArrowUpRight size={14} /></Link>
         </div>
         <div className="footer-shortcut-group">
           <h2>Your account</h2>
@@ -207,7 +213,25 @@ function Dashboard({ user, active = "Overview", experienceFilter }: { user: User
     try {
       const all = await fetchProposals(user.uid);
       setProposals(all);
-      const values = await Promise.all(all.map((proposal) => fetchAnalytics(proposal.id)));
+      const [subscription, freeUsage] = await Promise.all([
+        fetchSubscription(user.uid),
+        fetchSubscriptionUsage(user.uid),
+      ]);
+      const hasPaidAccess = hasExperiencesAccess(subscription);
+      const readable = all.map((proposal, index) => ({
+        proposal,
+        index,
+        allowed: hasPaidAccess || (!isSubscriptionActive(subscription)
+          && freeUsage.experienceProposalIds[proposal.experienceType || "romance"] === proposal.id),
+      })).filter((entry) => entry.allowed);
+      const readableValues = await Promise.all(readable.map(({ proposal }) => fetchAnalytics(proposal.id)));
+      const values = all.map(() => ({
+        totalViews: 0,
+        totalResponses: 0,
+        yesResponses: 0,
+        responses: [] as { proposalId: string; responseType: string; createdAt: number }[],
+      }));
+      readable.forEach((entry, index) => { values[entry.index] = readableValues[index]; });
       setStats(values.reduce((sum, item) => ({ views: sum.views + Number(item.totalViews || 0), responses: sum.responses + Number(item.totalResponses ?? item.yesResponses ?? 0) }), { views: 0, responses: 0 }));
       setRecentResponses(values.flatMap((item, index) => item.responses.map((response) => ({
         ...response,
@@ -329,8 +353,98 @@ function ProposalCard({ proposal, onShare, onCopy, onWhatsApp, onQrCode, onPubli
   }, [menuOpen]);
   return <article className="proposal-card-item"><div className={`proposal-thumb proposal-thumb-${proposal.experienceType || "romance"}`} style={proposal.backgroundImage ? { backgroundImage: `url("${proposal.backgroundImage}")` } : undefined}><span className={`status-pill ${proposal.status}`}>{proposal.status === "published" ? "Published" : "Draft"}</span></div><div className="proposal-card-body"><h3>{proposal.title || `A note for ${proposal.recipientName}`}</h3><div className="proposal-card-actions"><Link to={`/proposals/${proposal.id}/edit`} className="card-action edit-action">Edit <ArrowUpRight size={14} /></Link>{proposal.status === "published" && <button className="card-action" onClick={() => void onShare(proposal)}><ExternalLink size={14} /> Share</button>}<div className="more-wrap"><details ref={menuRef} onToggle={(event) => setMenuOpen(event.currentTarget.open)}><summary aria-label="More proposal actions" aria-expanded={menuOpen}><MoreHorizontal size={19} aria-hidden="true" /></summary><div className="more-menu"><button onClick={() => window.open(`/p/${proposal.slug}`, "_blank", "noopener") } disabled={proposal.status !== "published"}><ExternalLink size={14} /> Preview</button>{proposal.status === "published" && <><button onClick={() => onCopy(proposal.slug)}><Copy size={14} /> Copy link</button><button onClick={() => onWhatsApp(proposal)}>Share on WhatsApp</button><button onClick={() => onQrCode(proposal)}><QrCode size={14} /> QR code</button></>}<button onClick={() => onPublish(proposal)}>{proposal.status === "published" ? "Unpublish" : "Publish"}</button><button onClick={() => onDuplicate(proposal)}>Make a copy</button><button className="danger" onClick={() => onDelete(proposal)}>Delete</button></div></details></div></div></div></article>;
 }
+function activePlan(subscription: SubscriptionRecord | null) {
+  if (!subscription) return null;
+  const now = Date.now();
+  if (subscription.expiresAt.toMillis() > now) {
+    return {
+      plan: subscription.plan,
+      starterAccess: subscription.starterAccess,
+      startedAt: subscription.startedAt,
+      expiresAt: subscription.expiresAt,
+    };
+  }
+  const queuedPlan = subscription.queuedPlan;
+  return queuedPlan && queuedPlan.startsAt.toMillis() <= now && queuedPlan.expiresAt.toMillis() > now
+    ? { ...queuedPlan, startedAt: queuedPlan.startsAt }
+    : null;
+}
+function isSubscriptionActive(subscription: SubscriptionRecord | null) {
+  return !!activePlan(subscription);
+}
+function hasExperiencesAccess(subscription: SubscriptionRecord | null) {
+  const plan = activePlan(subscription);
+  return !!plan && (
+    plan.plan === "plus" || plan.plan === "pro"
+    || plan.plan === "starter" && plan.starterAccess === "experiences"
+  );
+}
+function subscriptionName(subscription: SubscriptionRecord) {
+  const plan = activePlan(subscription) || subscription;
+  if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
+  return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+}
+function queuedPlanName(subscription: SubscriptionRecord) {
+  const plan = subscription.queuedPlan;
+  if (!plan) return "";
+  if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
+  return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+}
+function ExperienceEditor({ user, experienceType }: { user: User; experienceType?: ExperienceType }) {
+  const { id } = useParams();
+  const [loading, setLoading] = useState(true);
+  const [allowed, setAllowed] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchSubscription(user.uid),
+      fetchSubscriptionUsage(user.uid),
+      id ? fetchOwnedProposal(user.uid, id) : Promise.resolve(null),
+    ]).then(([subscription, usage, proposal]) => {
+      if (!active) return;
+      const hasPaidAccess = hasExperiencesAccess(subscription);
+      if (id && !proposal) {
+        setError("We couldn’t find that experience in your account.");
+        return;
+      }
+      const category = proposal?.experienceType || experienceType || "romance";
+      const existingFreeUse = id && usage.experienceProposalIds[category] === id;
+      const unusedFreeCategory = !id && !usage.usedExperienceTypes.includes(category);
+      setAllowed(!!hasPaidAccess || (!isSubscriptionActive(subscription)
+        && (!!existingFreeUse || !!unusedFreeCategory)));
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "Could not check your plan access.");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [user.uid, id, experienceType]);
+  if (loading) return <div className="full-loading"><LoaderCircle className="spin" /> Checking your access…</div>;
+  if (error || !allowed) return <main className="subscription-gate">
+    <Heart size={28} />
+    <h1>{error ? "We couldn’t open this experience." : "Choose your next moment."}</h1>
+    <p>{error || "Your free use for this experience category has been used, or your current plan doesn’t include The Experiences. Explore the plans to keep creating."}</p>
+    <div><Link className="button-primary" to="/plans">View plans <ArrowRight size={16} /></Link><Link className="subscription-gate-back" to="/dashboard">Back to your studio</Link></div>
+  </main>;
+  return <Wizard userId={user.uid} userName={user.displayName || ""} experienceType={experienceType} />;
+}
 function DashboardShell({ user, active, children }: { user: User; active: string; children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(true);
+  const [subscriptionError, setSubscriptionError] = useState("");
+  useEffect(() => {
+    let active = true;
+    fetchSubscription(user.uid).then((value) => {
+      if (active) setSubscription(value);
+    }).catch((reason: unknown) => {
+      if (active) setSubscriptionError(reason instanceof Error ? reason.message : "Could not load plan status.");
+    }).finally(() => {
+      if (active) setSubscriptionLoading(false);
+    });
+    return () => { active = false; };
+  }, [user.uid]);
   useEffect(() => {
     if (!mobileOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -352,7 +466,7 @@ function DashboardShell({ user, active, children }: { user: User; active: string
     { label: "Account settings", to: "/settings", icon: <Settings size={17} /> },
   ];
   const navLink = (link: typeof links[number]) => <Link key={link.label} to={link.to} onClick={() => setMobileOpen(false)} className={`${active === link.label ? "active" : ""} ${link.label === "Proposal" ? "create-nav" : ""}`}>{link.icon}{link.label}</Link>;
-  return <div className="dashboard-layout">{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation"><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
+  return <div className="dashboard-layout">{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation"><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="dashboard-plan-note">{subscriptionLoading ? <p>Checking your plan…</p> : subscriptionError ? <p role="alert">{subscriptionError}</p> : subscription && isSubscriptionActive(subscription) ? <p><strong>{subscriptionName(subscription)}</strong><br />Access due {activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}</p> : <p>Free access includes one use of each experience type and one Rizz Room generation.</p>}<Link to="/plans">{subscription && isSubscriptionActive(subscription) ? "Plan details" : "Explore plans"} <ArrowRight size={13} /></Link></div><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
 }
 function PickupLinesPage({ user }: { user: User }) {
   return <DashboardShell user={user} active="Pick up lines"><PickupLines /></DashboardShell>;
@@ -361,19 +475,32 @@ function AnalyticsPage({ user }: { user: User }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [data, setData] = useState<Record<string, { totalViews?: number; uniqueViews?: number; yesResponses?: number; totalResponses?: number; responsesByType?: Record<string, number> }>>({});
   const [error, setError] = useState("");
+  const [accessMessage, setAccessMessage] = useState("");
   useEffect(() => {
     fetchProposals(user.uid).then(async (items) => {
       setProposals(items);
-      const entries = await Promise.all(items.map(async (proposal) => [proposal.id, await fetchAnalytics(proposal.id)] as const));
+      const [subscription, freeUsage] = await Promise.all([
+        fetchSubscription(user.uid),
+        fetchSubscriptionUsage(user.uid),
+      ]);
+      const readable = items.filter((proposal) => hasExperiencesAccess(subscription)
+        || (!isSubscriptionActive(subscription)
+          && freeUsage.experienceProposalIds[proposal.experienceType || "romance"] === proposal.id));
+      if (!readable.length && items.length) {
+        setAccessMessage("Experience analytics require an active Experiences plan, or the free experience created in that category.");
+      }
+      const entries = await Promise.all(readable.map(async (proposal) => [proposal.id, await fetchAnalytics(proposal.id)] as const));
       setData(Object.fromEntries(entries));
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load analytics."));
   }, [user.uid]);
   const totals = Object.values(data).reduce((sum, value) => ({ views: sum.views + Number(value.totalViews || 0), responses: sum.responses + Number(value.totalResponses ?? value.yesResponses ?? 0) }), { views: 0, responses: 0 });
-  return <DashboardShell user={user} active="Analytics"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1>Your moments, in numbers.</h1></div></div>{error && <div className="inline-error">{error}</div>}<div className="stats-grid analytics-stats"><Stat icon={<Eye size={17} />} label="Visits" value={totals.views} /><Stat icon={<MessageCircleHeart size={17} />} label="Responses" value={totals.responses} /><Stat icon={<ChartNoAxesColumn size={17} />} label="Published" value={proposals.filter((item) => item.status === "published").length} /></div><div className="analytics-table"><div className="analytics-row analytics-head"><span>EXPERIENCE</span><span>VISITS</span><span>RESPONSES</span><span>RATE</span></div>{proposals.length ? proposals.map((proposal) => { const metrics = data[proposal.id] || {}; const views = Number(metrics.totalViews || 0); const responses = Number(metrics.totalResponses ?? metrics.yesResponses ?? 0); const responseLabels: Record<string, string> = { "hear-you": "I hear you", "need-time": "Needs time", talk: "Wants to talk", acknowledge: "Read", "no-contact": "No contact" }; const responseSummary = Object.entries(metrics.responsesByType || {}).filter(([, count]) => count > 0).map(([type, count]) => `${responseLabels[type] || type}: ${count}`).join(" · "); return <div className="analytics-row" key={proposal.id}><span><strong>{proposal.title || "Untitled experience"}</strong><small>{proposal.status === "published" ? "Published" : "Draft"}{responseSummary ? ` · ${responseSummary}` : ""}</small></span><span>{views}</span><span>{responses}</span><span>{views ? `${((responses / views) * 100).toFixed(1)}%` : "—"}</span></div>; }) : <p className="analytics-empty">Create an experience to see its results.</p>}</div></div></DashboardShell>;
+  return <DashboardShell user={user} active="Analytics"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1>Your moments, in numbers.</h1></div></div>{error && <div className="inline-error">{error}</div>}{accessMessage && <div className="notice-bar">{accessMessage} <Link to="/plans">View plans</Link></div>}<div className="stats-grid analytics-stats"><Stat icon={<Eye size={17} />} label="Visits" value={totals.views} /><Stat icon={<MessageCircleHeart size={17} />} label="Responses" value={totals.responses} /><Stat icon={<ChartNoAxesColumn size={17} />} label="Published" value={proposals.filter((item) => item.status === "published").length} /></div><div className="analytics-table"><div className="analytics-row analytics-head"><span>EXPERIENCE</span><span>VISITS</span><span>RESPONSES</span><span>RATE</span></div>{proposals.length ? proposals.map((proposal) => { const metrics = data[proposal.id] || {}; const views = Number(metrics.totalViews || 0); const responses = Number(metrics.totalResponses ?? metrics.yesResponses ?? 0); const responseLabels: Record<string, string> = { "hear-you": "I hear you", "need-time": "Needs time", talk: "Wants to talk", acknowledge: "Read", "no-contact": "No contact" }; const responseSummary = Object.entries(metrics.responsesByType || {}).filter(([, count]) => count > 0).map(([type, count]) => `${responseLabels[type] || type}: ${count}`).join(" · "); return <div className="analytics-row" key={proposal.id}><span><strong>{proposal.title || "Untitled experience"}</strong><small>{proposal.status === "published" ? "Published" : "Draft"}{responseSummary ? ` · ${responseSummary}` : ""}</small></span><span>{views}</span><span>{responses}</span><span>{views ? `${((responses / views) * 100).toFixed(1)}%` : "—"}</span></div>; }) : <p className="analytics-empty">Create an experience to see its results.</p>}</div></div></DashboardShell>;
 }
 function SettingsPage({ user }: { user: User }) {
   const [name, setName] = useState(user.displayName || "");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
+  const [loadingSubscription, setLoadingSubscription] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -384,6 +511,17 @@ function SettingsPage({ user }: { user: User }) {
       .then((phone) => { if (active) setPhoneNumber(phone); })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your account details."); })
       .finally(() => { if (active) setLoadingProfile(false); });
+    return () => { active = false; };
+  }, [user.uid]);
+  useEffect(() => {
+    let active = true;
+    fetchSubscription(user.uid).then((value) => {
+      if (active) setSubscription(value);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "Could not load your subscription details.");
+    }).finally(() => {
+      if (active) setLoadingSubscription(false);
+    });
     return () => { active = false; };
   }, [user.uid]);
   const save = async (event: FormEvent) => {
@@ -402,7 +540,7 @@ function SettingsPage({ user }: { user: User }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save your settings."); }
     finally { setBusy(false); }
   };
-  return <DashboardShell user={user} active="Account settings"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1>Account settings</h1></div></div><form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label><label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button></form></div></DashboardShell>;
+  return <DashboardShell user={user} active="Account settings"><div className="dashboard-main"><div className="dashboard-title-row"><div><h1>Account settings</h1></div></div><section className="subscription-settings-card"><div><p className="subscription-settings-label">YOUR PLAN</p><h2>{loadingSubscription ? "Checking your subscription…" : subscription && isSubscriptionActive(subscription) ? subscriptionName(subscription) : "Free access"}</h2>{!loadingSubscription && subscription && <p>{isSubscriptionActive(subscription) ? `Subscribed ${activePlan(subscription)!.startedAt.toDate().toLocaleDateString()} · due ${activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}` : `Previous plan expired ${subscription.expiresAt.toDate().toLocaleDateString()}`}</p>}{!loadingSubscription && subscription?.queuedPlan && subscription.queuedPlan.expiresAt.toMillis() > Date.now() && subscription.queuedPlan.startsAt.toMillis() > Date.now() && <p>Next: {queuedPlanName(subscription)} · starts {subscription.queuedPlan.startsAt.toDate().toLocaleDateString()} · due {subscription.queuedPlan.expiresAt.toDate().toLocaleDateString()}</p>}{!loadingSubscription && !isSubscriptionActive(subscription) && <p>One free use per experience category and one Rizz Room generation are available before subscribing.</p>}{!loadingSubscription && isSubscriptionActive(subscription) && <p>One-time payment · does not automatically renew</p>}</div><Link className="button-primary" to="/plans">{subscription && isSubscriptionActive(subscription) ? "View plans" : "Explore packages"} <ArrowRight size={15} /></Link></section><form className="settings-card" onSubmit={save}><label>Your name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={70} required /></label><label>Email address<input value={user.email || ""} disabled /></label><label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>{notice && <p className="form-success">{notice}</p>}{error && <p className="form-error">{error}</p>}<button className="button-primary" disabled={busy || loadingProfile}>{(busy || loadingProfile) && <LoaderCircle size={15} className="spin" />} Save changes</button></form></div></DashboardShell>;
 }
 function AdminPage() {
   return <main className="admin-page"><Link to="/dashboard" className="text-back"><ArrowLeft size={16} /> Back to studio</Link><h1>Platform overview</h1><p className="analytics-empty">Platform-wide administration requires a server backend and is not available in the free Firebase-only setup.</p></main>;
