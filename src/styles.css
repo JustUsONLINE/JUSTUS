@@ -125,6 +125,7 @@ button:disabled { opacity: .63; cursor: wait !important; }
 .auth-divider span { height: 1px; flex: 1; background: #eee5e1; }.auth-divider small { color: #9f9292; font-size: 8px; letter-spacing: .12em; }
 .auth-card form { display: flex; flex-direction: column; gap: 15px; }
 .auth-card label, .settings-card label { display: flex; flex-direction: column; gap: 7px; color: #55494c; font-size: 10px; font-weight: 600; }
+.auth-phone-note { color: #83777a; font-size: 9px; font-weight: 400; line-height: 1.4; }
 .auth-card input, .settings-card input { height: 44px; width: 100%; padding: 0 12px; border: 1px solid #e6dcda; border-radius: 3px; outline: none; background: white; color: var(--ink); font-size: 12px; font-weight: 400; }
 .auth-card input:focus, .settings-card input:focus { border-color: #ae7481; }
 .auth-card input::placeholder { color: #b8acad; }

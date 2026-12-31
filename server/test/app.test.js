@@ -21,6 +21,7 @@ async function createHarness({
   accessDenied = false,
   paidAccess = false,
   billingService,
+  smsService,
   previousLines = [],
   libraryLines,
   generatedResponses,
@@ -153,6 +154,7 @@ async function createHarness({
         return billingService.handleWebhook(rawBody, signature);
       },
     } : undefined,
+    smsService,
     aiClient: {
       async generateContent(options) {
         state.modelCalls += 1;
@@ -209,6 +211,65 @@ test("health endpoint is public", async () => {
   const response = await request("/health");
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, service: "pickup-line-generator" });
+});
+
+test("welcome SMS route requires authentication and uses the signed-in account", async () => {
+  const calls = [];
+  const { request } = await createHarness({
+    smsService: {
+      async sendWelcome(uid) {
+        calls.push(uid);
+        return { sent: true };
+      },
+    },
+  });
+  assert.equal((await request("/api/notifications/welcome", {
+    method: "POST",
+    body: "{}",
+  })).status, 401);
+  const response = await request("/api/notifications/welcome", {
+    method: "POST",
+    auth: "valid-token",
+    body: "{}",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { sent: true });
+  assert.deepEqual(calls, ["user-1"]);
+});
+
+test("public SMS routes validate and forward only confirmed event identifiers", async () => {
+  const calls = [];
+  const { request } = await createHarness({
+    smsService: {
+      async sendVisit(event) {
+        calls.push(["visit", event]);
+        return { sent: true };
+      },
+      async sendYesResponse(event) {
+        calls.push(["yes", event]);
+        return { sent: true };
+      },
+    },
+  });
+  assert.equal((await request("/api/notifications/visit", {
+    method: "POST",
+    body: JSON.stringify({ slug: "../invalid", visitorId: "bad" }),
+  })).status, 400);
+  const visitorId = "a".repeat(40);
+  const visit = await request("/api/notifications/visit", {
+    method: "POST",
+    body: JSON.stringify({ slug: "a-public-proposal", visitorId }),
+  });
+  const response = await request("/api/notifications/yes-response", {
+    method: "POST",
+    body: JSON.stringify({ slug: "a-public-proposal", visitorId }),
+  });
+  assert.equal(visit.status, 200);
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [
+    ["visit", { slug: "a-public-proposal", visitorId }],
+    ["yes", { slug: "a-public-proposal", visitorId }],
+  ]);
 });
 
 test("usage endpoint requires a verified Firebase token", async () => {

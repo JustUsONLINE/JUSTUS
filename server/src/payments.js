@@ -29,10 +29,28 @@ function addPlanDuration(base, duration) {
 }
 
 function activeExpiry(subscription, now) {
-  return typeof subscription?.expiresAt?.toMillis === "function"
-    && subscription.expiresAt.toMillis() > now
-    ? subscription.expiresAt.toMillis()
-    : 0;
+  const expiries = [];
+  if (typeof subscription?.expiresAt?.toMillis === "function"
+    && subscription.expiresAt.toMillis() > now) {
+    expiries.push(subscription.expiresAt.toMillis());
+  }
+  if (typeof subscription?.additionalStarterPlan?.expiresAt?.toMillis === "function"
+    && subscription.additionalStarterPlan.expiresAt.toMillis() > now) {
+    expiries.push(subscription.additionalStarterPlan.expiresAt.toMillis());
+  }
+  return Math.max(0, ...expiries);
+}
+
+function activePlans(subscription, now) {
+  const current = [];
+  if (typeof subscription?.expiresAt?.toMillis === "function"
+    && subscription.expiresAt.toMillis() > now) current.push(subscription);
+  const additional = subscription?.additionalStarterPlan;
+  if (typeof additional?.startsAt?.toMillis === "function"
+    && additional.startsAt.toMillis() <= now
+    && typeof additional.expiresAt?.toMillis === "function"
+    && additional.expiresAt.toMillis() > now) current.push(additional);
+  return current;
 }
 
 export function createPaystackBillingService({
@@ -42,6 +60,8 @@ export function createPaystackBillingService({
   allowedOrigins,
   fetchImpl = fetch,
   now = Date.now,
+  notifyPaidPayment,
+  logger = console,
 }) {
   function getSecret() {
     const value = typeof secret === "function" ? secret() : secret;
@@ -82,6 +102,18 @@ export function createPaystackBillingService({
     return paystackRequest(`/transaction/verify/${encodeURIComponent(reference)}`);
   }
 
+  async function notifySuccessfulPayment(intent, reference) {
+    if (!notifyPaidPayment) return;
+    try {
+      await notifyPaidPayment({ uid: intent.uid, reference, planId: intent.planId });
+    } catch (error) {
+      logger.error("Payment succeeded, but its SMS notification could not be sent.", {
+        reference,
+        error: error instanceof Error ? error.message : "Unknown SMS delivery error.",
+      });
+    }
+  }
+
   async function grantVerifiedPayment(reference, expectedUid = null) {
     const intentRef = db.collection("billingTransactions").doc(reference);
     const intentSnapshot = await intentRef.get();
@@ -99,6 +131,7 @@ export function createPaystackBillingService({
     const subscriptionRef = db.collection("subscriptions").doc(intent.uid);
     if (intent.status === "paid") {
       const subscription = await subscriptionRef.get();
+      await notifySuccessfulPayment(intent, reference);
       return { status: "paid", subscription: subscription.data() || null };
     }
     const plan = plans[intent.planId];
@@ -118,7 +151,7 @@ export function createPaystackBillingService({
       throw error;
     }
 
-    return db.runTransaction(async (transaction) => {
+    const result = await db.runTransaction(async (transaction) => {
       const currentIntentSnapshot = await transaction.get(intentRef);
       const currentIntent = currentIntentSnapshot.data();
       if (currentIntent?.status === "paid") {
@@ -135,6 +168,7 @@ export function createPaystackBillingService({
       const lockRef = db.collection("billingCheckoutLocks").doc(intent.uid);
       const lockSnapshot = await transaction.get(lockRef);
       const currentTime = now();
+      const currentPlans = activePlans(existingSubscription, currentTime);
       const expiresAtMillis = activeExpiry(existingSubscription, currentTime);
       const queuedExpiry = typeof existingSubscription?.queuedPlan?.expiresAt?.toMillis === "function"
         ? existingSubscription.queuedPlan.expiresAt.toMillis()
@@ -150,6 +184,53 @@ export function createPaystackBillingService({
         starterAccess: plan.plan === "starter" ? plan.access : "all",
         paymentReference: reference,
       };
+      const parallelStarter = plan.plan === "starter"
+        && !currentPlans.some((currentPlan) => currentPlan.plan === "plus" || currentPlan.plan === "pro")
+        && currentPlans.some((currentPlan) => currentPlan.plan === "starter")
+        && !currentPlans.some((currentPlan) => currentPlan.plan === "starter" && currentPlan.starterAccess === plan.access)
+        && !(queuedExpiry > currentTime);
+
+      if (parallelStarter) {
+        const startsAt = timestamp.fromMillis(currentTime);
+        const expiresAt = timestamp.fromDate(addPlanDuration(new Date(currentTime), plan.duration));
+        const additionalStarterPlan = {
+          ...nextPlan,
+          startedAt: startsAt,
+          startsAt,
+          expiresAt,
+          status: "active",
+        };
+        if (typeof existingSubscription?.expiresAt?.toMillis === "function"
+          && existingSubscription.expiresAt.toMillis() > currentTime) {
+          transaction.update(subscriptionRef, {
+            additionalStarterPlan,
+            updatedAt: timestamp.fromMillis(currentTime),
+          });
+        } else {
+          transaction.set(subscriptionRef, {
+            uid: intent.uid,
+            ...nextPlan,
+            startedAt: startsAt,
+            expiresAt,
+            status: "active",
+            ...(existingSubscription?.additionalStarterPlan
+              ? { additionalStarterPlan: existingSubscription.additionalStarterPlan }
+              : {}),
+            updatedAt: timestamp.fromMillis(currentTime),
+          });
+        }
+        transaction.update(intentRef, {
+          status: "paid",
+          gatewayTransactionId: typeof gateway.id === "number" ? gateway.id : null,
+          verifiedAt: timestamp.fromMillis(currentTime),
+        });
+        if (lockSnapshot.data()?.reference === reference) transaction.delete(lockRef);
+        return {
+          status: "paid",
+          subscription: { ...existingSubscription, additionalStarterPlan },
+        };
+      }
+
       if (expiresAtMillis > currentTime) {
         nextPlan.startsAt = timestamp.fromMillis(expiresAtMillis);
         nextPlan.expiresAt = timestamp.fromDate(addPlanDuration(new Date(expiresAtMillis), plan.duration));
@@ -175,6 +256,8 @@ export function createPaystackBillingService({
       if (lockSnapshot.data()?.reference === reference) transaction.delete(lockRef);
       return { status: "paid", subscription: { ...existingSubscription, ...nextPlan } };
     });
+    await notifySuccessfulPayment(intent, reference);
+    return result;
   }
 
   return {

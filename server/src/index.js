@@ -9,6 +9,7 @@ import { createGeminiClient } from "./gemini.js";
 import { createFirestoreLineHistoryStore } from "./lineHistoryStore.js";
 import { createFirestoreLineLibraryStore } from "./lineLibraryStore.js";
 import { createPaystackBillingService } from "./payments.js";
+import { createSmsService } from "./sms.js";
 import { createFirestoreUsageStore } from "./usageStore.js";
 
 const required = ["FIREBASE_SERVICE_ACCOUNT_BASE64", "FRONTEND_ORIGINS"];
@@ -59,6 +60,14 @@ const geminiClient = geminiApiKey
 const db = getFirestore(adminApp);
 const lineHistoryStore = createFirestoreLineHistoryStore(db, FieldValue);
 const lineLibraryStore = createFirestoreLineLibraryStore(db, FieldValue, lineHistoryStore);
+const smsService = createSmsService({
+  db,
+  apiKey: process.env.MNOTIFY_API_KEY || "",
+  senderId: process.env.MNOTIFY_SENDER_ID || "",
+});
+if (!process.env.MNOTIFY_API_KEY?.trim() || !process.env.MNOTIFY_SENDER_ID?.trim()) {
+  console.warn("MNOTIFY_API_KEY and MNOTIFY_SENDER_ID are not both configured; SMS notifications are disabled.");
+}
 const adminEmails = new Set((process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLocaleLowerCase("en")).filter(Boolean));
 if (!adminEmails.size) console.warn("ADMIN_EMAILS is empty; platform administration will reject all accounts.");
 const app = createApp({
@@ -74,7 +83,9 @@ const app = createApp({
     timestamp: Timestamp,
     secret: () => process.env.PAYSTACK_SECRET_KEY,
     allowedOrigins,
+    notifyPaidPayment: (payment) => smsService.sendPayment(payment.uid, payment.reference, payment.planId),
   }),
+  smsService,
   aiClient: geminiClient,
   model: geminiModel,
   allowedOrigins,

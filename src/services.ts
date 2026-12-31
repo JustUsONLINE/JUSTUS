@@ -9,7 +9,7 @@ import {
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions, isFirebaseConfigured } from "./firebase";
 import { uploadMedia } from "./cloudinary";
-import { requestPickupApi } from "./pickupLineApi";
+import { requestPickupApi, requestPublicPickupApi } from "./pickupLineApi";
 import type { ExperienceType, Proposal } from "./types";
 
 export type BillingPlanId = "starter-experiences" | "starter-rizz-room" | "plus" | "pro";
@@ -20,6 +20,15 @@ export type SubscriptionRecord = {
   startedAt: { toDate(): Date; toMillis(): number };
   expiresAt: { toDate(): Date; toMillis(): number };
   paymentReference: string;
+  additionalStarterPlan?: {
+    plan: "starter";
+    starterAccess: "experiences" | "rizz-room";
+    status: "active";
+    startedAt: { toDate(): Date; toMillis(): number };
+    startsAt: { toDate(): Date; toMillis(): number };
+    expiresAt: { toDate(): Date; toMillis(): number };
+    paymentReference: string;
+  };
   queuedPlan?: {
     plan: "starter" | "plus" | "pro";
     starterAccess: "experiences" | "rizz-room" | "all";
@@ -34,13 +43,20 @@ function needFirebase() {
     throw new Error("Connect your Firebase project in the environment settings to use accounts and publishing.");
   }
 }
-export async function register(email: string, password: string, name: string, phoneNumber = "") {
+export async function register(email: string, password: string, name: string, phoneNumber: string) {
   needFirebase();
+  const phone = phoneNumber.trim();
+  if (!phone || !/^\+?[0-9\s().-]{7,20}$/.test(phone) || phone.replace(/\D/g, "").length < 7 || phone.replace(/\D/g, "").length > 15) {
+    throw new Error("Enter a valid phone number, including your country code.");
+  }
   const credential = await createUserWithEmailAndPassword(auth!, email, password);
   await updateProfile(credential.user, { displayName: name });
   await setDoc(doc(db!, "users", credential.user.uid), {
-    uid: credential.user.uid, displayName: name, email, phoneNumber, createdAt: serverTimestamp(),
+    uid: credential.user.uid, displayName: name, email, phoneNumber: phone, createdAt: serverTimestamp(),
   }, { merge: true });
+  void requestPickupApi("/api/notifications/welcome", {}).catch((reason) => {
+    console.error("Could not send the welcome SMS:", reason);
+  });
   return credential.user;
 }
 export async function login(email: string, password: string) {
@@ -145,11 +161,35 @@ export async function saveProposal(proposal: Proposal, user: User, onDocumentId?
         transaction.get(doc(db!, "featureUsage", user.uid, "experiences", experienceType)),
       ]);
       const subscription = subscriptionSnapshot.data();
-      const active = !!subscription && typeof subscription.expiresAt?.toMillis === "function"
-        && subscription.expiresAt.toMillis() > Date.now();
-      const hasExperiencesAccess = !!subscription && active && (
-        subscription.plan === "plus" || subscription.plan === "pro"
-        || subscription.plan === "starter" && subscription.starterAccess === "experiences"
+      const now = Date.now();
+      const active = !!subscription && (
+        typeof subscription.expiresAt?.toMillis === "function" && subscription.expiresAt.toMillis() > now
+        || typeof subscription.additionalStarterPlan?.startsAt?.toMillis === "function"
+          && subscription.additionalStarterPlan.startsAt.toMillis() <= now
+          && typeof subscription.additionalStarterPlan.expiresAt?.toMillis === "function"
+          && subscription.additionalStarterPlan.expiresAt.toMillis() > now
+        || typeof subscription.queuedPlan?.startsAt?.toMillis === "function"
+          && subscription.queuedPlan.startsAt.toMillis() <= now
+          && typeof subscription.queuedPlan.expiresAt?.toMillis === "function"
+          && subscription.queuedPlan.expiresAt.toMillis() > now
+      );
+      const hasExperiencesAccess = !!subscription && (
+        typeof subscription.expiresAt?.toMillis === "function"
+          && subscription.expiresAt.toMillis() > now
+          && (subscription.plan === "plus" || subscription.plan === "pro"
+            || subscription.plan === "starter" && subscription.starterAccess === "experiences")
+        || typeof subscription.additionalStarterPlan?.startsAt?.toMillis === "function"
+          && subscription.additionalStarterPlan.startsAt.toMillis() <= now
+          && typeof subscription.additionalStarterPlan.expiresAt?.toMillis === "function"
+          && subscription.additionalStarterPlan.expiresAt.toMillis() > now
+          && subscription.additionalStarterPlan.plan === "starter"
+          && subscription.additionalStarterPlan.starterAccess === "experiences"
+        || typeof subscription.queuedPlan?.startsAt?.toMillis === "function"
+          && subscription.queuedPlan.startsAt.toMillis() <= now
+          && typeof subscription.queuedPlan.expiresAt?.toMillis === "function"
+          && subscription.queuedPlan.expiresAt.toMillis() > now
+          && (subscription.queuedPlan.plan === "plus" || subscription.queuedPlan.plan === "pro"
+            || subscription.queuedPlan.plan === "starter" && subscription.queuedPlan.starterAccess === "experiences")
       );
       if (!hasExperiencesAccess && active) {
         throw new Error("Your current Starter plan does not include The Experiences. Choose another plan to create experiences.");
@@ -313,6 +353,9 @@ export async function trackView(slug: string) {
       totalViews: Number(visitor.data()?.totalViews ?? (visitor.exists() ? 1 : 0)) + 1,
     });
   });
+  void requestPublicPickupApi("/api/notifications/visit", { slug, visitorId }).catch((reason) => {
+    console.error("Could not send the experience visit SMS:", reason);
+  });
 }
 export async function recordYes(slug: string) {
   needFirebase();
@@ -358,7 +401,7 @@ async function recordResponse(slug: string, responseType: string) {
   }
   const visitorId = await visitorHash();
   const responseRef = doc(db!, "proposalResponses", `${proposal.id}_${visitorId}`);
-  return runTransaction(db!, async (transaction) => {
+  const result = await runTransaction(db!, async (transaction) => {
     const existing = await transaction.get(responseRef);
     if (existing.exists()) return { recorded: false };
     transaction.set(responseRef, {
@@ -366,6 +409,12 @@ async function recordResponse(slug: string, responseType: string) {
     });
     return { recorded: true };
   });
+  if (responseType === "yes") {
+    void requestPublicPickupApi("/api/notifications/yes-response", { slug, visitorId }).catch((reason) => {
+      console.error("Could not send the proposal response SMS:", reason);
+    });
+  }
+  return result;
 }
 export async function fetchAnalytics(proposalId: string) {
   needFirebase();

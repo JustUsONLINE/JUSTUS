@@ -143,7 +143,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
         if (password.length < 8) throw new Error("Use at least 8 characters for your password.");
         if (mode === "register") {
           const phone = phoneNumber.trim();
-          if (phone && (!/^\+?[0-9\s().-]{7,20}$/.test(phone) || phone.replace(/\D/g, "").length < 7 || phone.replace(/\D/g, "").length > 15)) {
+          if (!phone || !/^\+?[0-9\s().-]{7,20}$/.test(phone) || phone.replace(/\D/g, "").length < 7 || phone.replace(/\D/g, "").length > 15) {
             throw new Error("Enter a valid phone number, including your country code.");
           }
           await register(email, password, name.trim(), phone);
@@ -170,7 +170,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
       <h1 className={mode === "login" && !resetMode ? "auth-heading-login" : mode === "register" && !resetMode ? "auth-heading-register" : undefined}>{resetMode ? "Reset Password" : mode === "login" ? "LOGIN" : "SIGN UP"}</h1><p className={`auth-subtitle${mode === "login" && !resetMode ? " auth-subtitle-login" : mode === "register" && !resetMode ? " auth-subtitle-register" : ""}`}>{resetMode ? "Enter your email to receive a reset link." : mode === "login" ? "Sign in to pick up where you left off." : "Create your account. Your next chapter starts here."}</p>
       {!resetMode && <><button className="google-button" onClick={google} disabled={busy}><span className="google-g">G</span> Continue with Google</button><div className="auth-divider"><span /><span /></div></>}
       <form onSubmit={submit}>{mode === "register" && !resetMode && <label>Your name<input required autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="How should we call you?" maxLength={70} /></label>}
-        {mode === "register" && !resetMode && <label>Phone number (optional)<input type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+1 555 123 4567" maxLength={20} /></label>}
+        {mode === "register" && !resetMode && <label>Phone number<input required type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="+233 24 123 4567" maxLength={20} /><span className="auth-phone-note">Used for welcome, plan, and experience update texts.</span></label>}
         <label>Email address<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>
         {!resetMode && <label>Password<div className="password-field"><input required type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" minLength={8} /><button type="button" className="password-visibility" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>}
         {mode === "login" && !resetMode && <button type="button" className="forgot-link" onClick={() => { setResetMode(true); setError(""); }}>Forgot your password?</button>}
@@ -354,36 +354,52 @@ function ProposalCard({ proposal, onShare, onCopy, onWhatsApp, onQrCode, onPubli
   }, [menuOpen]);
   return <article className="proposal-card-item"><div className={`proposal-thumb proposal-thumb-${proposal.experienceType || "romance"}`} style={proposal.backgroundImage ? { backgroundImage: `url("${proposal.backgroundImage}")` } : undefined}><span className={`status-pill ${proposal.status}`}>{proposal.status === "published" ? "Published" : "Draft"}</span></div><div className="proposal-card-body"><h3>{proposal.title || `A note for ${proposal.recipientName}`}</h3><div className="proposal-card-actions"><Link to={`/proposals/${proposal.id}/edit`} className="card-action edit-action">Edit <ArrowUpRight size={14} /></Link>{proposal.status === "published" && <button className="card-action" onClick={() => void onShare(proposal)}><ExternalLink size={14} /> Share</button>}<div className="more-wrap"><details ref={menuRef} onToggle={(event) => setMenuOpen(event.currentTarget.open)}><summary aria-label="More proposal actions" aria-expanded={menuOpen}><MoreHorizontal size={19} aria-hidden="true" /></summary><div className="more-menu"><button onClick={() => window.open(`/p/${proposal.slug}`, "_blank", "noopener") } disabled={proposal.status !== "published"}><ExternalLink size={14} /> Preview</button>{proposal.status === "published" && <><button onClick={() => onCopy(proposal.slug)}><Copy size={14} /> Copy link</button><button onClick={() => onWhatsApp(proposal)}>Share on WhatsApp</button><button onClick={() => onQrCode(proposal)}><QrCode size={14} /> QR code</button></>}<button onClick={() => onPublish(proposal)}>{proposal.status === "published" ? "Unpublish" : "Publish"}</button><button onClick={() => onDuplicate(proposal)}>Make a copy</button><button className="danger" onClick={() => onDelete(proposal)}>Delete</button></div></details></div></div></div></article>;
 }
-function activePlan(subscription: SubscriptionRecord | null) {
-  if (!subscription) return null;
+function activePlans(subscription: SubscriptionRecord | null) {
+  if (!subscription) return [];
   const now = Date.now();
+  const plans = [];
   if (subscription.expiresAt.toMillis() > now) {
-    return {
+    plans.push({
       plan: subscription.plan,
       starterAccess: subscription.starterAccess,
       startedAt: subscription.startedAt,
       expiresAt: subscription.expiresAt,
-    };
+    });
   }
+  const additionalStarterPlan = subscription.additionalStarterPlan;
+  if (additionalStarterPlan
+    && additionalStarterPlan.startsAt.toMillis() <= now
+    && additionalStarterPlan.expiresAt.toMillis() > now) {
+    plans.push({
+      plan: additionalStarterPlan.plan,
+      starterAccess: additionalStarterPlan.starterAccess,
+      startedAt: additionalStarterPlan.startedAt,
+      expiresAt: additionalStarterPlan.expiresAt,
+    });
+  }
+  if (plans.length) return plans;
   const queuedPlan = subscription.queuedPlan;
   return queuedPlan && queuedPlan.startsAt.toMillis() <= now && queuedPlan.expiresAt.toMillis() > now
-    ? { ...queuedPlan, startedAt: queuedPlan.startsAt }
-    : null;
+    ? [{ ...queuedPlan, startedAt: queuedPlan.startsAt }]
+    : [];
+}
+function activePlan(subscription: SubscriptionRecord | null) {
+  return activePlans(subscription)?.[0] || null;
 }
 function isSubscriptionActive(subscription: SubscriptionRecord | null) {
-  return !!activePlan(subscription);
+  return !!activePlans(subscription)?.length;
 }
 function hasExperiencesAccess(subscription: SubscriptionRecord | null) {
-  const plan = activePlan(subscription);
-  return !!plan && (
+  return !!activePlans(subscription)?.some((plan) => (
     plan.plan === "plus" || plan.plan === "pro"
     || plan.plan === "starter" && plan.starterAccess === "experiences"
-  );
+  ));
 }
 function subscriptionName(subscription: SubscriptionRecord) {
-  const plan = activePlan(subscription) || subscription;
-  if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
-  return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+  return activePlans(subscription).map((plan) => {
+    if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
+    return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+  }).join(" + ");
 }
 function queuedPlanName(subscription: SubscriptionRecord) {
   const plan = subscription.queuedPlan;
@@ -572,7 +588,8 @@ function SettingsPage({ user }: { user: User }) {
       setVerificationBusy(false);
     }
   };
-  const currentPlan = subscription && isSubscriptionActive(subscription) ? activePlan(subscription) : null;
+  const currentPlans = subscription ? activePlans(subscription) || [] : [];
+  const currentPlan = currentPlans[0] || null;
   const hasQueuedPlan = subscription?.queuedPlan
     && subscription.queuedPlan.expiresAt.toMillis() > Date.now()
     && subscription.queuedPlan.startsAt.toMillis() > Date.now();
@@ -582,8 +599,10 @@ function SettingsPage({ user }: { user: User }) {
         <p className="subscription-settings-label">YOUR PLAN</p>
         <h2>{loadingSubscription ? "Checking your subscription…" : currentPlan ? subscriptionName(subscription!) : "Free access"}</h2>
         {currentPlan && <div className="subscription-plan-dates">
-          <div><span>Subscribed</span><strong>{currentPlan.startedAt.toDate().toLocaleDateString()}</strong></div>
-          <div><span>Access due</span><strong>{currentPlan.expiresAt.toDate().toLocaleDateString()}</strong></div>
+          {currentPlans.map((plan, index) => <div key={`${plan.plan}-${plan.starterAccess}-${index}`}>
+            <span>{plan.plan === "starter" ? `Starter · ${plan.starterAccess === "experiences" ? "Experiences" : "Rizz Room"}` : plan.plan === "plus" ? "Plus" : "Pro"}</span>
+            <strong>Due {plan.expiresAt.toDate().toLocaleDateString()}</strong>
+          </div>)}
         </div>}
         {!loadingSubscription && subscription && !currentPlan && <p className="subscription-plan-expired">Previous plan expired {subscription.expiresAt.toDate().toLocaleDateString()}</p>}
         {hasQueuedPlan && subscription?.queuedPlan && <p className="subscription-plan-queued">Next: {queuedPlanName(subscription)} · starts {subscription.queuedPlan.startsAt.toDate().toLocaleDateString()} · due {subscription.queuedPlan.expiresAt.toDate().toLocaleDateString()}</p>}

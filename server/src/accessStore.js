@@ -1,26 +1,27 @@
 import { randomUUID } from "node:crypto";
 
-function effectivePlan(subscription, now = Date.now()) {
+function activePlans(subscription, now = Date.now()) {
+  const plans = [];
   if (typeof subscription?.expiresAt?.toMillis === "function" && subscription.expiresAt.toMillis() > now) {
-    return subscription;
+    plans.push(subscription);
   }
-  const queuedPlan = subscription?.queuedPlan;
-  if (typeof queuedPlan?.startsAt?.toMillis === "function"
-    && queuedPlan.startsAt.toMillis() <= now
-    && typeof queuedPlan.expiresAt?.toMillis === "function"
-    && queuedPlan.expiresAt.toMillis() > now) {
-    return queuedPlan;
+  for (const candidate of [subscription?.additionalStarterPlan, subscription?.queuedPlan]) {
+    if (typeof candidate?.startsAt?.toMillis === "function"
+      && candidate.startsAt.toMillis() <= now
+      && typeof candidate.expiresAt?.toMillis === "function"
+      && candidate.expiresAt.toMillis() > now) {
+      plans.push(candidate);
+    }
   }
-  return null;
+  return plans;
 }
 
 function hasRizzRoomAccess(subscription, now) {
-  const plan = effectivePlan(subscription, now);
-  return !!plan && (
+  return activePlans(subscription, now).some((plan) => (
     plan.plan === "plus"
     || plan.plan === "pro"
     || plan.plan === "starter" && plan.starterAccess === "rizz-room"
-  );
+  ));
 }
 
 export function createFirestoreAccessStore(db, FieldValue) {
@@ -34,16 +35,19 @@ export function createFirestoreAccessStore(db, FieldValue) {
         freeUseRef(uid).get(),
       ]);
       const subscription = subscriptionSnapshot.data();
-      const plan = effectivePlan(subscription);
+      const plans = activePlans(subscription);
+      const rizzRoomPlan = plans.find((candidate) => candidate.plan === "plus"
+        || candidate.plan === "pro"
+        || candidate.plan === "starter" && candidate.starterAccess === "rizz-room");
       const entitled = hasRizzRoomAccess(subscription);
-      const isActive = !!plan;
+      const isActive = plans.length > 0;
       return {
         allowed: entitled || (!isActive && !freeUseSnapshot.exists),
         reason: !entitled && isActive
           ? "plan-excludes-rizz-room"
           : !entitled && freeUseSnapshot.exists ? "free-use-exhausted" : "",
-        plan: plan?.plan ?? null,
-        expiresAt: plan?.expiresAt.toDate().toISOString() ?? null,
+        plan: rizzRoomPlan?.plan ?? plans[0]?.plan ?? null,
+        expiresAt: rizzRoomPlan?.expiresAt.toDate().toISOString() ?? plans[0]?.expiresAt.toDate().toISOString() ?? null,
         freeUseAvailable: !isActive && !freeUseSnapshot.exists,
       };
     },
@@ -59,7 +63,7 @@ export function createFirestoreAccessStore(db, FieldValue) {
         if (hasRizzRoomAccess(subscription)) {
           return { allowed: true, paid: true, reservationId: null };
         }
-        if (effectivePlan(subscription)) {
+        if (activePlans(subscription).length) {
           return { allowed: false, reason: "plan-excludes-rizz-room" };
         }
         if (useSnapshot.exists) {

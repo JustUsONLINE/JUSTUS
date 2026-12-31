@@ -18,10 +18,19 @@ service cloud.firestore {
     function experienceUseDoc(uid, experienceType) {
       return /databases/$(database)/documents/featureUsage/$(uid)/experiences/$(experienceType);
     }
+    function additionalStarterActive() {
+      return signedIn()
+        && exists(subscriptionDoc(request.auth.uid))
+        && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("startsAt", null) is timestamp
+        && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("startsAt", null) <= request.time
+        && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("expiresAt", null) is timestamp
+        && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("expiresAt", null) > request.time;
+    }
     function subscriptionActive() {
       return signedIn()
         && exists(subscriptionDoc(request.auth.uid))
-        && ((get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
+        && (additionalStarterActive()
+          || (get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
             && get(subscriptionDoc(request.auth.uid)).data.expiresAt > request.time)
           || (get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) is timestamp
             && get(subscriptionDoc(request.auth.uid)).data.get("queuedPlan", {}).get("startsAt", null) <= request.time
@@ -30,7 +39,10 @@ service cloud.firestore {
     }
     function hasExperiencesAccess() {
       return subscriptionActive()
-        && ((get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
+        && (additionalStarterActive()
+          && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("plan", "") == "starter"
+          && get(subscriptionDoc(request.auth.uid)).data.get("additionalStarterPlan", {}).get("starterAccess", "") == "experiences"
+          || (get(subscriptionDoc(request.auth.uid)).data.expiresAt is timestamp
             && get(subscriptionDoc(request.auth.uid)).data.expiresAt > request.time
             && (get(subscriptionDoc(request.auth.uid)).data.plan in ["plus", "pro"]
               || (get(subscriptionDoc(request.auth.uid)).data.plan == "starter"

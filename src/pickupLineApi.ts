@@ -17,18 +17,23 @@ export class PickupLineApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: Record<string, string | boolean | number>, refreshAuth = false): Promise<T> {
+async function request<T>(
+  path: string,
+  body?: Record<string, string | boolean | number>,
+  refreshAuth = false,
+  allowAnonymous = false,
+): Promise<T> {
   if (!apiBase) throw new Error("The JustUs API is not configured yet. Please try again later.");
   const user = auth?.currentUser;
-  if (!user) throw new Error("Sign in to continue.");
-  if (refreshAuth) await user.reload();
-  const token = await user.getIdToken(refreshAuth);
+  if (!user && !allowAnonymous) throw new Error("Sign in to continue.");
+  if (refreshAuth && user) await user.reload();
+  const token = user ? await user.getIdToken(refreshAuth) : "";
   let response: Response;
   try {
     response = await fetch(`${apiBase}${path}`, {
       method: body ? "POST" : "GET",
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -60,6 +65,10 @@ export function getPickupApi<T>(path: string, refreshAuth = false) {
 
 export function requestPickupApi<T>(path: string, body: Record<string, string | boolean | number>) {
   return request<T>(path, body);
+}
+
+export function requestPublicPickupApi<T>(path: string, body: Record<string, string | boolean | number>) {
+  return request<T>(path, body, false, true);
 }
 
 export function generatePickupLines(style: PickupLineStyle, context: string) {

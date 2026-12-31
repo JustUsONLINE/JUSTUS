@@ -39,6 +39,7 @@ export function createApp({
   adminStore,
   adminEmails = new Set(),
   billingService,
+  smsService,
   aiClient,
   model,
   allowedOrigins,
@@ -74,6 +75,59 @@ export function createApp({
 
   app.get("/health", (_req, res) => res.json({ ok: true, service: "pickup-line-generator" }));
 
+  const notificationStatus = (error) => ({
+    INVALID_EVENT: 400,
+    EXPERIENCE_NOT_FOUND: 404,
+    EVENT_NOT_CONFIRMED: 409,
+    PAYMENT_NOT_CONFIRMED: 409,
+    MNOTIFY_NOT_CONFIGURED: 503,
+  }[error?.code] || 503);
+  const reportNotificationError = (res, message, error) => {
+    logger.error(message, error);
+    res.status(notificationStatus(error)).json({
+      error: error instanceof Error ? error.message : "The SMS notification could not be sent.",
+    });
+  };
+  const validPublicNotificationBody = (body) => body && typeof body === "object"
+    && !Array.isArray(body)
+    && Object.keys(body).length === 2
+    && typeof body.slug === "string"
+    && /^[a-z0-9]+(?:-[a-z0-9]+){0,7}$/.test(body.slug)
+    && typeof body.visitorId === "string"
+    && /^[a-f0-9]{40}$/.test(body.visitorId);
+
+  app.post("/api/notifications/visit", async (req, res) => {
+    if (!smsService) {
+      res.status(503).json({ error: "SMS notifications are not configured on the server." });
+      return;
+    }
+    if (!validPublicNotificationBody(req.body)) {
+      res.status(400).json({ error: "The visit notification details are invalid." });
+      return;
+    }
+    try {
+      res.json(await smsService.sendVisit({ slug: req.body.slug, visitorId: req.body.visitorId }));
+    } catch (error) {
+      reportNotificationError(res, "Could not send an experience visit SMS.", error);
+    }
+  });
+
+  app.post("/api/notifications/yes-response", async (req, res) => {
+    if (!smsService) {
+      res.status(503).json({ error: "SMS notifications are not configured on the server." });
+      return;
+    }
+    if (!validPublicNotificationBody(req.body)) {
+      res.status(400).json({ error: "The response notification details are invalid." });
+      return;
+    }
+    try {
+      res.json(await smsService.sendYesResponse({ slug: req.body.slug, visitorId: req.body.visitorId }));
+    } catch (error) {
+      reportNotificationError(res, "Could not send a proposal response SMS.", error);
+    }
+  });
+
   app.post("/api/billing/webhook", async (req, res) => {
     if (!billingService) {
       res.status(503).json({ error: "Payments are not configured on the server yet." });
@@ -106,6 +160,22 @@ export function createApp({
       }
       logger.error("Could not verify the Firebase sign-in token.", error);
       res.status(503).json({ error: "Sign-in verification is temporarily unavailable. Please try again." });
+    }
+  });
+
+  app.post("/api/notifications/welcome", async (req, res) => {
+    if (!smsService) {
+      res.status(503).json({ error: "SMS notifications are not configured on the server." });
+      return;
+    }
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).length) {
+      res.status(400).json({ error: "The welcome notification request is invalid." });
+      return;
+    }
+    try {
+      res.json(await smsService.sendWelcome(req.user.uid));
+    } catch (error) {
+      reportNotificationError(res, "Could not send a welcome SMS.", error);
     }
   });
 

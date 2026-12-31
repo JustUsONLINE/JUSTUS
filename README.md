@@ -87,7 +87,7 @@ Uploaded lines and each user's used-line hashes are stored in server-only Firest
 
 ## Subscription plans and Paystack
 
-The app sells fixed-term, one-time plans in Ghana cedis (no automatic renewal): Starter · The Experiences is GH₵30 for one month; Starter · The Rizz Room is GH₵30 for one month; Plus is GH₵50 for one month; and Pro is GH₵500 for one year. Plus and Pro unlock both product areas. Starter unlocks only the selected area. An active Rizz Room entitlement allows unlimited curated line batches of three; Gemini follow-up replies are limited to five per day. A signed-in account also receives one lifetime free use of each experience category and one Rizz Room operation. Existing published links remain viewable after access expires; owner-side creation and editing require an active entitlement or the corresponding unused free allowance. A plan bought during an active subscription is scheduled to start when the current plan expires; only one future plan can be queued at a time.
+The app sells fixed-term, one-time plans in Ghana cedis (no automatic renewal): Starter · The Experiences is GH₵30 for one month; Starter · The Rizz Room is GH₵30 for one month; Plus is GH₵50 for one month; and Pro is GH₵500 for one year. Plus and Pro unlock both product areas. Starter unlocks only the selected area, and the two distinct Starter plans can run at the same time. Plus and Pro are not concurrent with other plans; a plan bought during active access is scheduled after all current entitlements expire, with only one future plan queued at a time. An active Rizz Room entitlement allows unlimited curated line batches of three; follow-up replies are limited to five per day. A signed-in account also receives one lifetime free use of each experience category and one Rizz Room operation. Existing published links remain viewable after access expires; owner-side creation and editing require an active entitlement or the corresponding unused free allowance.
 
 The app's per-user follow-up reply cap is separate from Gemini API quotas. Google applies model-specific requests-per-minute, input-tokens-per-minute, and requests-per-day limits per Google Cloud project; API daily quotas reset at midnight Pacific time. Check the active model's current limits in the [Google AI Studio rate-limits dashboard](https://aistudio.google.com/rate-limit). Curated lines do not consume Gemini API requests, but follow-up replies still can be rate-limited.
 
@@ -107,6 +107,12 @@ firebase deploy --only functions
 ```
 
 Also set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_UPLOAD_PRESET` as Firebase Function parameters when prompted. Payments no longer depend on Firebase Functions, but signed proposal-media uploads still do. Deploy Firestore rules after changes and rebuild/redeploy the frontend after changing its API URL. Restrict the unsigned Cloudinary preset to the required formats and upload size; because chat uploads still use it, consider migrating chat uploads to server-signed uploads before production.
+
+## mNotify SMS notifications
+
+The Render API sends transactional SMS for new accounts with a saved phone number, verified successful payments, the first recorded visit to a published experience, and the first recorded “yes” to a proposal. Email/password signup requires a phone number; Google sign-ins and existing accounts can add one in Account settings. Missing phone numbers are skipped. The account phone number receives SMS only; recipient numbers are not collected or messaged.
+
+Set `MNOTIFY_API_KEY` as a secret environment variable and `MNOTIFY_SENDER_ID` to the approved sender ID in the Render API service's environment settings, then redeploy that service. The Blueprint defaults the sender ID to `JUST-US`. Never put the API key in frontend variables or commit it to `.env`. Delivery uses mNotify's Quick SMS endpoint for Ghana numbers; international numbers require an approved international template and are skipped.
 
 ## Limitations before broad production launch
 

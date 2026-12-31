@@ -30,7 +30,7 @@ const plans: {
     price: "GH₵30",
     duration: "1 month",
     description: "Choose the Rizz Room side of Starter.",
-    features: ["Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
+    features: ["Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 follow-up replies per day"],
     icon: Quote,
   },
   {
@@ -39,7 +39,7 @@ const plans: {
     price: "GH₵50",
     duration: "1 month",
     description: "The complete JustUs experience.",
-    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
+    features: ["Everything in The Experiences", "Everything in The Rizz Room", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 follow-up replies per day"],
     icon: Layers3,
     featured: true,
   },
@@ -49,29 +49,44 @@ const plans: {
     price: "GH₵500",
     duration: "1 year",
     description: "Full access for the year.",
-    features: ["Everything in Plus", "Full platform access for 12 months", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 AI follow-up replies per day"],
+    features: ["Everything in Plus", "Full platform access for 12 months", "Unlimited curated pickup-line generations · 3 lines per batch", "Up to 5 follow-up replies per day"],
     icon: Crown,
   },
 ];
 
-function currentPlan(subscription: SubscriptionRecord | null) {
-  if (!subscription) return null;
+type DisplayPlan = {
+  plan: SubscriptionRecord["plan"];
+  starterAccess: SubscriptionRecord["starterAccess"];
+  expiresAt: SubscriptionRecord["expiresAt"];
+};
+
+function currentPlans(subscription: SubscriptionRecord | null): DisplayPlan[] {
+  if (!subscription) return [];
   const now = Date.now();
-  if (subscription.expiresAt.toMillis() > now) return subscription;
+  const plans: DisplayPlan[] = [];
+  if (subscription.expiresAt.toMillis() > now) plans.push(subscription);
+  const additionalStarterPlan = subscription.additionalStarterPlan;
+  if (additionalStarterPlan
+    && additionalStarterPlan.startsAt.toMillis() <= now
+    && additionalStarterPlan.expiresAt.toMillis() > now) plans.push(additionalStarterPlan);
+  if (plans.length) return plans;
   const queuedPlan = subscription.queuedPlan;
   return queuedPlan && queuedPlan.startsAt.toMillis() <= now && queuedPlan.expiresAt.toMillis() > now
-    ? queuedPlan
-    : null;
+    ? [queuedPlan]
+    : [];
 }
 
 function activeSubscription(subscription: SubscriptionRecord | null) {
-  return !!currentPlan(subscription);
+  return currentPlans(subscription).length > 0;
 }
 
 function planDescription(subscription: SubscriptionRecord) {
-  const plan = currentPlan(subscription) || subscription;
-  if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
-  return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+  const plans = currentPlans(subscription);
+  if (!plans.length) plans.push(subscription);
+  return plans.map((plan) => {
+    if (plan.plan === "plus" || plan.plan === "pro") return plan.plan === "plus" ? "Plus · Everything" : "Pro · Everything";
+    return plan.starterAccess === "experiences" ? "Starter · The Experiences" : "Starter · The Rizz Room";
+  }).join(" + ");
 }
 
 export function PricingPage({ user }: { user: User | null }) {
@@ -80,6 +95,15 @@ export function PricingPage({ user }: { user: User | null }) {
   const [busyPlan, setBusyPlan] = useState<BillingPlanId | null>(null);
   const [error, setError] = useState("");
   const planAlreadyQueued = !!subscription?.queuedPlan && subscription.queuedPlan.expiresAt.toMillis() > Date.now();
+  const canAddStarter = (planId: BillingPlanId) => {
+    if (planId !== "starter-experiences" && planId !== "starter-rizz-room") return false;
+    const active = currentPlans(subscription);
+    const access = planId === "starter-experiences" ? "experiences" : "rizz-room";
+    return active.length > 0
+      && active.every((plan) => plan.plan === "starter")
+      && !active.some((plan) => plan.starterAccess === access)
+      && !planAlreadyQueued;
+  };
 
   useEffect(() => {
     let active = true;
@@ -109,13 +133,14 @@ export function PricingPage({ user }: { user: User | null }) {
   return <main className="plans-page">
     <header className="plans-heading">
       <Link to={user ? "/dashboard" : "/"} className="plans-back">← {user ? "Back to your studio" : "JustUs home"}</Link>
-      <p className="plans-eyebrow">YOUR MOMENTS, YOUR WAY</p>
       <h1>Choose your access.</h1>
-      <p>Start with one side, or unlock everything. Every plan is a one-time payment; access ends on the date shown in your account. A new plan bought during active access starts after your current plan expires.</p>
+      <p>You can hold both Starter plans at the same time. Plus and Pro each unlock both sides and cannot run alongside another plan; a plan bought during active access starts after all current plans expire. Every plan is a one-time payment with no automatic renewals.</p>
     </header>
     {subscription && <aside className={`plans-current${activeSubscription(subscription) ? "" : " expired"}`}>
       <CalendarDays size={19} />
-      <span>{activeSubscription(subscription) ? `Current plan: ${planDescription(subscription)} · due ${currentPlan(subscription)!.expiresAt.toDate().toLocaleDateString()}` : `Your previous plan (${planDescription(subscription)}) expired ${subscription.expiresAt.toDate().toLocaleDateString()}`}</span>
+      <span>{activeSubscription(subscription)
+        ? <>Current plans: {currentPlans(subscription).map((plan, index) => <span key={`${plan.plan}-${plan.starterAccess}-${index}`}>{index ? " + " : ""}{plan.plan === "starter" ? `Starter · The ${plan.starterAccess === "experiences" ? "Experiences" : "Rizz Room"}` : `${plan.plan === "plus" ? "Plus" : "Pro"} · Everything`} · due {plan.expiresAt.toDate().toLocaleDateString()}</span>)}</>
+        : `Your previous plan (${planDescription(subscription)}) expired ${subscription.expiresAt.toDate().toLocaleDateString()}`}</span>
       {activeSubscription(subscription) && <Link to="/settings">Account details</Link>}
     </aside>}
     {planAlreadyQueued && subscription?.queuedPlan && <aside className="plans-current">
@@ -137,7 +162,7 @@ export function PricingPage({ user }: { user: User | null }) {
           <p className="plan-price"><strong>{plan.price}</strong><span> / {plan.duration}</span></p>
           <ul>{plan.features.map((feature) => <li key={feature}><Check size={15} />{feature}</li>)}</ul>
           <button type="button" className="plan-choose" disabled={busyPlan !== null || planAlreadyQueued} onClick={() => void checkout(plan.id)}>
-            {busyPlan === plan.id ? <><LoaderCircle size={16} className="plans-spin" /> Processing…</> : planAlreadyQueued ? <>Plan scheduled <CalendarDays size={16} /></> : <>{activeSubscription(subscription) ? "Queue" : "Choose"} {plan.name.split(" · ")[0]} <ArrowRight size={16} /></>}
+            {busyPlan === plan.id ? <><LoaderCircle size={16} className="plans-spin" /> Processing…</> : planAlreadyQueued ? <>Plan scheduled <CalendarDays size={16} /></> : <>{canAddStarter(plan.id) ? "Add Starter" : activeSubscription(subscription) ? "Queue" : "Choose"} {plan.name.split(" · ")[0]} <ArrowRight size={16} /></>}
           </button>
         </article>;
       })}

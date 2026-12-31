@@ -16,6 +16,9 @@ const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+){0,7}$/;
 function subscriptionIsActive(subscription: FirebaseFirestore.DocumentData | undefined, now = Date.now()) {
   if (!subscription) return false;
   if (subscription.expiresAt instanceof Timestamp && subscription.expiresAt.toMillis() > now) return true;
+  const additionalStarterPlan = subscription.additionalStarterPlan;
+  if (additionalStarterPlan?.startsAt instanceof Timestamp && additionalStarterPlan.startsAt.toMillis() <= now
+    && additionalStarterPlan.expiresAt instanceof Timestamp && additionalStarterPlan.expiresAt.toMillis() > now) return true;
   const queuedPlan = subscription.queuedPlan;
   return queuedPlan?.startsAt instanceof Timestamp && queuedPlan.startsAt.toMillis() <= now
     && queuedPlan.expiresAt instanceof Timestamp && queuedPlan.expiresAt.toMillis() > now;
@@ -23,6 +26,10 @@ function subscriptionIsActive(subscription: FirebaseFirestore.DocumentData | und
 
 function hasExperiencesAccess(subscription: FirebaseFirestore.DocumentData | undefined, now = Date.now()) {
   if (!subscription || !subscriptionIsActive(subscription, now)) return false;
+  const additionalStarterPlan = subscription.additionalStarterPlan;
+  if (additionalStarterPlan?.plan === "starter" && additionalStarterPlan.starterAccess === "experiences"
+    && additionalStarterPlan.startsAt instanceof Timestamp && additionalStarterPlan.startsAt.toMillis() <= now
+    && additionalStarterPlan.expiresAt instanceof Timestamp && additionalStarterPlan.expiresAt.toMillis() > now) return true;
   const queuedPlan = subscription.queuedPlan;
   const effective = subscription.expiresAt instanceof Timestamp && subscription.expiresAt.toMillis() > now
     ? subscription

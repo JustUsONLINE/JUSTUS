@@ -20,7 +20,11 @@ class TestTimestamp {
   static now() { return new TestTimestamp(currentTime); }
 }
 
-function createHarness({ gatewayOverrides = {}, checkoutUrl = "https://checkout.paystack.com/example" } = {}) {
+function createHarness({
+  gatewayOverrides = {},
+  checkoutUrl = "https://checkout.paystack.com/example",
+  notifyPaidPayment,
+} = {}) {
   const records = new Map();
   const calls = [];
   const keyFor = (collection, id) => `${collection}/${id}`;
@@ -93,12 +97,17 @@ function createHarness({ gatewayOverrides = {}, checkoutUrl = "https://checkout.
     allowedOrigins: new Set([origin]),
     fetchImpl,
     now: () => currentTime,
+    notifyPaidPayment,
+    logger: { error() {} },
   });
   return { service, records, calls, keyFor };
 }
 
 test("checkout uses server pricing and verified payment grants access once", async () => {
-  const { service, records, calls, keyFor } = createHarness();
+  const paymentNotifications = [];
+  const { service, records, calls, keyFor } = createHarness({
+    notifyPaidPayment: async (payment) => paymentNotifications.push(payment),
+  });
   const checkout = await service.startCheckout({ uid, email: "user@example.com", planId: "pro", origin });
   assert.equal(checkout.authorizationUrl, "https://checkout.paystack.com/example");
   const intent = records.get(keyFor("billingTransactions", checkout.reference));
@@ -116,6 +125,10 @@ test("checkout uses server pricing and verified payment grants access once", asy
   const again = await service.verifyCheckout({ reference: checkout.reference, uid });
   assert.equal(again.status, "paid");
   assert.equal(calls.filter((call) => call.options.method === "GET").length, 1);
+  assert.deepEqual(paymentNotifications, [
+    { uid, reference: checkout.reference, planId: "pro" },
+    { uid, reference: checkout.reference, planId: "pro" },
+  ]);
 });
 
 test("verification rejects another account before contacting Paystack", async () => {
@@ -133,6 +146,48 @@ test("verification rejects mismatched gateway amount without granting a subscrip
   const checkout = await service.startCheckout({ uid, email: "user@example.com", planId: "plus", origin });
   await assert.rejects(service.verifyCheckout({ reference: checkout.reference, uid }), { code: "PAYMENT_NOT_CONFIRMED" });
   assert.equal(records.has(keyFor("subscriptions", uid)), false);
+});
+
+test("SMS delivery failure does not roll back a verified payment", async () => {
+  let attempts = 0;
+  const { service, records, keyFor } = createHarness({
+    notifyPaidPayment: async () => {
+      attempts += 1;
+      throw new Error("mNotify unavailable");
+    },
+  });
+  const checkout = await service.startCheckout({ uid, email: "user@example.com", planId: "plus", origin });
+  const result = await service.verifyCheckout({ reference: checkout.reference, uid });
+  assert.equal(result.status, "paid");
+  assert.equal(records.get(keyFor("billingTransactions", checkout.reference)).status, "paid");
+  assert.equal(attempts, 1);
+});
+
+test("the two Starter plans run concurrently while Plus remains queued after them", async () => {
+  const { service, records, keyFor } = createHarness();
+  const rizzCheckout = await service.startCheckout({ uid, email: "user@example.com", planId: "starter-rizz-room", origin });
+  await service.verifyCheckout({ reference: rizzCheckout.reference, uid });
+
+  const experiencesCheckout = await service.startCheckout({ uid, email: "user@example.com", planId: "starter-experiences", origin });
+  const experiencesResult = await service.verifyCheckout({ reference: experiencesCheckout.reference, uid });
+  const subscription = records.get(keyFor("subscriptions", uid));
+  assert.equal(subscription.plan, "starter");
+  assert.equal(subscription.starterAccess, "rizz-room");
+  assert.equal(subscription.additionalStarterPlan.plan, "starter");
+  assert.equal(subscription.additionalStarterPlan.starterAccess, "experiences");
+  assert.equal(subscription.additionalStarterPlan.startsAt.toMillis(), currentTime);
+  assert.equal(experiencesResult.subscription.additionalStarterPlan.starterAccess, "experiences");
+
+  const plusCheckout = await service.startCheckout({ uid, email: "user@example.com", planId: "plus", origin });
+  await service.verifyCheckout({ reference: plusCheckout.reference, uid });
+  const updatedSubscription = records.get(keyFor("subscriptions", uid));
+  assert.equal(updatedSubscription.plan, "starter");
+  assert.equal(updatedSubscription.additionalStarterPlan.starterAccess, "experiences");
+  assert.equal(updatedSubscription.queuedPlan.plan, "plus");
+  assert.equal(
+    updatedSubscription.queuedPlan.startsAt.toMillis(),
+    updatedSubscription.additionalStarterPlan.expiresAt.toMillis(),
+  );
 });
 
 test("webhook verifies the Paystack signature and processes a valid event idempotently", async () => {
