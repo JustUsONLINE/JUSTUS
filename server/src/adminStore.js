@@ -26,8 +26,43 @@ function pageResult(snapshot, limit, project) {
   };
 }
 
+function isPublicSurpriseVendor(data) {
+  if (!data || data.verified !== true || data.tested !== true || data.contractAgreed !== true
+    || typeof data.brandName !== "string" || !data.brandName.trim() || data.brandName.length > 80
+    || typeof data.location !== "string" || !data.location.trim() || data.location.length > 120
+    || typeof data.productsAndServices !== "string" || !data.productsAndServices.trim() || data.productsAndServices.length > 600
+    || typeof data.phoneNumber !== "string" || !/^\+?[0-9\s().-]{7,25}$/.test(data.phoneNumber)
+    || data.phoneNumber.replace(/\D/g, "").length < 7 || data.phoneNumber.replace(/\D/g, "").length > 15
+    || typeof data.whatsappNumber !== "string" || !/^\d{7,15}$/.test(data.whatsappNumber)
+    || typeof data.profileImage !== "string") return false;
+  try {
+    const imageUrl = new URL(data.profileImage);
+    return imageUrl.protocol === "https:" && imageUrl.hostname === "res.cloudinary.com";
+  } catch {
+    return false;
+  }
+}
+
 export function createAdminStore({ db, auth, FieldValue }) {
   const count = async (query) => (await query.count().get()).data().count;
+  const vendorFields = (document) => {
+    const data = document.data();
+    return {
+      id: document.id,
+      brandName: data.brandName || "",
+      location: data.location || "",
+      productsAndServices: data.productsAndServices || "",
+      phoneNumber: data.phoneNumber || "",
+      whatsappNumber: data.whatsappNumber || "",
+      profileImage: data.profileImage || "",
+      status: data.status || "draft",
+      verified: data.verified === true,
+      tested: data.tested === true,
+      contractAgreed: data.contractAgreed === true,
+      createdAt: iso(data.createdAt),
+      updatedAt: iso(data.updatedAt),
+    };
+  };
 
   return {
     async overview() {
@@ -198,6 +233,53 @@ export function createAdminStore({ db, auth, FieldValue }) {
         });
         return { proposalId, status: "draft" };
       });
+    },
+
+    async listSurpriseVendors() {
+      const snapshot = await db.collection("surpriseVendors").orderBy("updatedAt", "desc").limit(100).get();
+      return snapshot.docs.map(vendorFields);
+    },
+
+    async listPublicSurpriseVendors() {
+      const snapshot = await db.collection("surpriseVendors").where("status", "==", "published").limit(100).get();
+      return snapshot.docs
+        .filter((document) => isPublicSurpriseVendor(document.data()))
+        .map(vendorFields)
+        .map(({ id, brandName, location, productsAndServices, phoneNumber, whatsappNumber, profileImage }) => ({
+          id, brandName, location, productsAndServices, phoneNumber, whatsappNumber, profileImage,
+        }));
+    },
+
+    async saveSurpriseVendor(vendor, adminUid) {
+      const collection = db.collection("surpriseVendors");
+      const document = vendor.id ? collection.doc(vendor.id) : collection.doc();
+      const current = await document.get();
+      const saved = {
+        brandName: vendor.brandName,
+        location: vendor.location,
+        productsAndServices: vendor.productsAndServices,
+        phoneNumber: vendor.phoneNumber,
+        whatsappNumber: vendor.whatsappNumber,
+        profileImage: vendor.profileImage,
+        status: vendor.status,
+        verified: vendor.verified,
+        tested: vendor.tested,
+        contractAgreed: vendor.contractAgreed,
+        createdAt: current.exists ? current.data().createdAt : FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        createdBy: current.exists ? current.data().createdBy : adminUid,
+        updatedBy: adminUid,
+      };
+      await document.set(saved);
+      return vendorFields({ id: document.id, data: () => saved });
+    },
+
+    async deleteSurpriseVendor(vendorId) {
+      const document = db.collection("surpriseVendors").doc(vendorId);
+      const snapshot = await document.get();
+      if (!snapshot.exists) return false;
+      await document.delete();
+      return true;
     },
   };
 }

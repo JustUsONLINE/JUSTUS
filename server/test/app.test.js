@@ -26,9 +26,10 @@ async function createHarness({
   libraryLines,
   generatedResponses,
   adminEmails = new Set(),
+  publicVendors = [],
   authUser = { uid: "user-1", email: "user@example.com", email_verified: false },
 } = {}) {
-  const state = { replyUsed: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [], importedLines: [] };
+  const state = { replyUsed: 0, reserves: 0, refunds: 0, accessReserves: 0, accessCommits: 0, accessRefunds: 0, modelCalls: 0, model: null, schema: null, billingCalls: [], lineHistory: [...previousLines], historySaved: [], importedLines: [], vendorSaved: null, vendorDeleted: null };
   const usage = () => ({ used: state.replyUsed, limit, remaining: Math.max(0, limit - state.replyUsed), resetAt: "2026-01-02T00:00:00.000Z" });
   const normalize = (line) => line.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("en")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
@@ -138,6 +139,16 @@ async function createHarness({
       async reviewReport() { return true; },
       async reportedProposal() { return null; },
       async unpublishReportedProposal() { return { proposalId: "proposal-1", status: "draft" }; },
+      async listPublicSurpriseVendors() { return publicVendors; },
+      async listSurpriseVendors() { return []; },
+      async saveSurpriseVendor(vendor, adminUid) {
+        state.vendorSaved = { ...vendor, id: vendor.id || "vendor-1", updatedBy: adminUid };
+        return state.vendorSaved;
+      },
+      async deleteSurpriseVendor(id) {
+        state.vendorDeleted = id;
+        return id !== "missing";
+      },
     },
     adminEmails,
     billingService: billingService ? {
@@ -321,6 +332,80 @@ test("only the verified matching admin email is authorized", async () => {
     authUser: { uid: "owner-uid", email: "Fotsiemmanuel397@gmail.com", email_verified: true },
   });
   assert.equal((await authorized.request("/api/admin/overview", { auth: "valid-token" })).status, 200);
+});
+
+test("Surprise Stand vendor directory is public but returns only its vendor payload", async () => {
+  const vendor = {
+    id: "vendor-1", brandName: "Petal House", location: "Accra", productsAndServices: "Flowers and gifts",
+    phoneNumber: "+233 20 000 0000", whatsappNumber: "233200000000", profileImage: "https://res.cloudinary.com/demo/image/upload/photo.webp",
+  };
+  const { request } = await createHarness({ publicVendors: [vendor] });
+  const response = await request("/api/surprise-stand/vendors");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { vendors: [vendor] });
+});
+
+test("publishing a vendor requires all vetting checks and a Cloudinary photo", async () => {
+  const { request, state } = await createHarness({
+    adminEmails: new Set(["user@example.com"]),
+    authUser: { uid: "admin-1", email: "user@example.com", email_verified: true },
+  });
+  const baseVendor = {
+    brandName: "Petal House",
+    location: "Accra",
+    productsAndServices: "Flowers and gifts",
+    phoneNumber: "+233 20 000 0000",
+    whatsappNumber: "233200000000",
+    profileImage: "https://res.cloudinary.com/demo/image/upload/photo.webp",
+    status: "published",
+    verified: true,
+    tested: false,
+    contractAgreed: true,
+  };
+  const invalid = await request("/api/admin/surprise-vendors", {
+    method: "POST", auth: "valid-token", body: JSON.stringify(baseVendor),
+  });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /checks and an agreement/i);
+  assert.equal(state.vendorSaved, null);
+
+  const published = await request("/api/admin/surprise-vendors", {
+    method: "POST", auth: "valid-token", body: JSON.stringify({ ...baseVendor, tested: true }),
+  });
+  assert.equal(published.status, 200);
+  assert.equal((await published.json()).vendor.status, "published");
+  assert.equal(state.vendorSaved.updatedBy, "admin-1");
+});
+
+test("vendor deletion requires an authorized admin and validates the identifier", async () => {
+  const unauthorized = await createHarness();
+  const denied = await unauthorized.request("/api/admin/surprise-vendors/vendor-1", { method: "DELETE", auth: "valid-token" });
+  assert.equal(denied.status, 403);
+
+  const authorized = await createHarness({
+    adminEmails: new Set(["user@example.com"]),
+    authUser: { uid: "admin-1", email: "user@example.com", email_verified: true },
+  });
+  const invalid = await authorized.request("/api/admin/surprise-vendors/bad%21", { method: "DELETE", auth: "valid-token" });
+  assert.equal(invalid.status, 400);
+
+  const deleted = await authorized.request("/api/admin/surprise-vendors/vendor-1", { method: "DELETE", auth: "valid-token" });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { id: "vendor-1", status: "deleted" });
+  assert.equal(authorized.state.vendorDeleted, "vendor-1");
+
+  const missing = await authorized.request("/api/admin/surprise-vendors/missing", { method: "DELETE", auth: "valid-token" });
+  assert.equal(missing.status, 404);
+});
+
+test("vendor deletion is permitted by the API CORS preflight", async () => {
+  const { request } = await createHarness();
+  const preflight = await request("/api/admin/surprise-vendors/vendor-1", {
+    method: "OPTIONS",
+    headers: { Origin: origin, "Access-Control-Request-Method": "DELETE" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get("access-control-allow-methods"), /DELETE/);
 });
 
 test("admin line text import validates style and rows before storage", async () => {

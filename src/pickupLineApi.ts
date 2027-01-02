@@ -22,6 +22,7 @@ async function request<T>(
   body?: Record<string, string | boolean | number>,
   refreshAuth = false,
   allowAnonymous = false,
+  method?: "GET" | "POST" | "DELETE",
 ): Promise<T> {
   if (!apiBase) throw new Error("The JustUs API is not configured yet. Please try again later.");
   const user = auth?.currentUser;
@@ -31,7 +32,7 @@ async function request<T>(
   let response: Response;
   try {
     response = await fetch(`${apiBase}${path}`, {
-      method: body ? "POST" : "GET",
+      method: method || (body ? "POST" : "GET"),
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
@@ -61,6 +62,14 @@ export function getPickupUsage() {
 
 export function getPickupApi<T>(path: string, refreshAuth = false) {
   return request<T>(path, undefined, refreshAuth);
+}
+
+export function getPublicPickupApi<T>(path: string) {
+  return request<T>(path, undefined, false, true);
+}
+
+export function deletePickupApi<T>(path: string, refreshAuth = false) {
+  return request<T>(path, undefined, refreshAuth, false, "DELETE");
 }
 
 export function requestPickupApi<T>(path: string, body: Record<string, string | boolean | number>) {

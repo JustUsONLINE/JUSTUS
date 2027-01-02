@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart,
   KeyRound, LayoutDashboard, LoaderCircle, LockKeyhole, LogOut, Menu, Plus, Search, Settings,
-  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Cake, Quote,
+  FilePlus2, Globe2, MoreHorizontal, X, ChartNoAxesColumn, Eye, EyeOff, MessageCircleHeart, QrCode, Cake, Quote, Store,
 } from "lucide-react";
 import { onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, updateProfile, type User } from "firebase/auth";
 import { auth, isFirebaseConfigured } from "./firebase";
@@ -21,6 +21,7 @@ const ProposalExperience = lazy(() => import("./ProposalExperience"));
 const Wizard = lazy(() => import("./Wizard"));
 const PickupLines = lazy(() => import("./PickupLines"));
 const AdminPage = lazy(() => import("./AdminPage"));
+const SurpriseStand = lazy(() => import("./SurpriseStand"));
 const PricingPage = lazy(() => import("./Plans").then((module) => ({ default: module.PricingPage })));
 const PaymentReturnPage = lazy(() => import("./Plans").then((module) => ({ default: module.PaymentReturnPage })));
 
@@ -46,6 +47,7 @@ export default function App() {
     <Route path="/plans" element={<PricingPage user={user} />} />
     <Route path="/payment/return" element={<PaymentReturnPage user={user} />} />
     <Route path="/pages" element={user ? <Dashboard user={user} active="Pages" experienceFilter="page" /> : <Navigate to="/login" replace />} />
+    <Route path="/surprise-stand" element={user ? <DashboardShell user={user} active="Surprise Stand"><SurpriseStand embedded /></DashboardShell> : <SurpriseStand />} />
     <Route path="/templates" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/templates/:themeId" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
     <Route path="/apologies/new" element={user ? <ExperienceEditor user={user} experienceType="apology" /> : <Navigate to="/login" replace />} />
@@ -70,7 +72,7 @@ function Home({ user }: { user: User | null }) {
   return <div className="home-page">
     <header className="site-header">
       <Link to="/" className="brand" aria-label="Just us home"><BrandLogo /></Link>
-      <div className="header-actions">{user ? <><Link to="/plans" className="header-login">Plans</Link><Link to="/dashboard" className="button-primary header-cta">My studio <ArrowRight size={15} /></Link></> : <><Link to="/plans" className="header-login">Plans</Link><Link to="/login" className="header-login">Log in</Link><Link to="/register" className="button-primary header-cta">Get started <ArrowRight size={15} /></Link></>}</div>
+      <div className="header-actions"><Link to="/surprise-stand" className="header-login">Surprise Stand</Link>{user ? <><Link to="/plans" className="header-login">Plans</Link><Link to="/dashboard" className="button-primary header-cta">My studio <ArrowRight size={15} /></Link></> : <><Link to="/plans" className="header-login">Plans</Link><Link to="/login" className="header-login">Log in</Link><Link to="/register" className="button-primary header-cta">Get started <ArrowRight size={15} /></Link></>}</div>
     </header>
     {!isFirebaseConfigured && <div className="setup-notice">Firebase is not configured. See .env.example to enable accounts and publishing.</div>}
     <main>
@@ -111,6 +113,7 @@ function Home({ user }: { user: User | null }) {
           <Link className="footer-shortcut" to={user ? "/apologies/new" : "/register"}>Apology <ArrowUpRight size={14} /></Link>
           <Link className="footer-shortcut" to={user ? "/breakup/new" : "/register"}>A thoughtful goodbye <ArrowUpRight size={14} /></Link>
           <Link className="footer-shortcut" to="/plans">Plans and pricing <ArrowUpRight size={14} /></Link>
+          <Link className="footer-shortcut" to="/surprise-stand">Surprise Stand <ArrowUpRight size={14} /></Link>
         </div>
         <div className="footer-shortcut-group">
           <h2>Your account</h2>
@@ -481,6 +484,7 @@ function DashboardShell({ user, active, children, pageClass = "" }: { user: User
     { label: "Breakup", to: "/breakup", icon: <ArrowRight size={17} /> },
     { label: "Pick up lines", to: "/pickup-lines", icon: <Quote size={17} /> },
     { label: "Pages", to: "/pages", icon: <FilePlus2 size={17} /> },
+    { label: "Surprise Stand", to: "/surprise-stand", icon: <Store size={17} /> },
     { label: "Analytics", to: "/analytics", icon: <ChartNoAxesColumn size={17} /> },
     { label: "Account settings", to: "/settings", icon: <Settings size={17} /> },
   ];
@@ -501,7 +505,7 @@ function DashboardShell({ user, active, children, pageClass = "" }: { user: User
   return <div className={`dashboard-layout${pageClass ? ` ${pageClass}` : ""}${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>{mobileOpen && <button className="dashboard-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}<aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`} aria-label="Dashboard navigation" onTouchStart={onSidebarTouchStart} onTouchEnd={onSidebarTouchEnd}><Link to="/" className="brand dash-brand" aria-label="Just us home"><BrandLogo /></Link><button type="button" className="sidebar-collapse-toggle" onClick={() => {
     if (window.matchMedia("(max-width: 760px)").matches) setMobileOpen(false);
     else setSidebarCollapsed((value) => !value);
-  }} aria-label={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>{mobileOpen ? <X size={17} /> : sidebarCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}</button><nav>{links.slice(0, 8).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(8).map(navLink)}</nav><div className="dashboard-plan-note">{subscriptionLoading ? <p>Checking your plan…</p> : subscriptionError ? <p role="alert">{subscriptionError}</p> : subscription && isSubscriptionActive(subscription) ? <p><strong>{subscriptionName(subscription)}</strong><br />Access due {activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}</p> : <p>Free access includes one use of each experience type and one Rizz Room generation.</p>}<Link to="/plans">{subscription && isSubscriptionActive(subscription) ? "Plan details" : "Explore plans"} <ArrowRight size={13} /></Link></div><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
+  }} aria-label={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={mobileOpen ? "Close navigation" : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>{mobileOpen ? <X size={17} /> : sidebarCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}</button><nav>{links.slice(0, 9).map(navLink)}<span className="sidebar-label nav-section-label">MANAGE</span>{links.slice(9).map(navLink)}</nav><div className="dashboard-plan-note">{subscriptionLoading ? <p>Checking your plan…</p> : subscriptionError ? <p role="alert">{subscriptionError}</p> : subscription && isSubscriptionActive(subscription) ? <p><strong>{subscriptionName(subscription)}</strong><br />Access due {activePlan(subscription)!.expiresAt.toDate().toLocaleDateString()}</p> : <p>Free access includes one use of each experience type and one Rizz Room generation.</p>}<Link to="/plans">{subscription && isSubscriptionActive(subscription) ? "Plan details" : "Explore plans"} <ArrowRight size={13} /></Link></div><div className="sidebar-bottom"><Link to="/settings" className="user-badge"><span>{user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "J"}</span><div><strong>{user.displayName || "Your account"}</strong><small>{user.email}</small></div><ChevronDown size={15} /></Link><button className="sign-out" onClick={() => void logout()}><LogOut size={15} /> Sign out</button></div></aside><button className="mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>{children}</div>;
 }
 function PickupLinesPage({ user }: { user: User }) {
   return <DashboardShell user={user} active="Pick up lines"><PickupLines userId={user.uid} /></DashboardShell>;

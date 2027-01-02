@@ -30,6 +30,51 @@ function normalizeGeneratedLine(line) {
     .replace(/\s+/g, " ");
 }
 
+function validateSurpriseVendor(body) {
+  const fields = [
+    "id", "brandName", "location", "productsAndServices", "phoneNumber",
+    "whatsappNumber", "profileImage", "status", "verified", "tested", "contractAgreed",
+  ];
+  if (!body || typeof body !== "object" || Array.isArray(body)
+    || Object.keys(body).some((key) => !fields.includes(key))
+    || (body.id !== undefined && (typeof body.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(body.id)))
+    || !["brandName", "location", "productsAndServices", "phoneNumber", "whatsappNumber", "profileImage", "status"].every((key) => typeof body[key] === "string")
+    || !["verified", "tested", "contractAgreed"].every((key) => typeof body[key] === "boolean")) {
+    return "Complete the vendor profile with valid details.";
+  }
+
+  const brandName = body.brandName.trim();
+  const location = body.location.trim();
+  const productsAndServices = body.productsAndServices.trim();
+  const phoneNumber = body.phoneNumber.trim();
+  const whatsappNumber = body.whatsappNumber.trim();
+  const profileImage = body.profileImage.trim();
+  if (!brandName || brandName.length > 80 || !location || location.length > 120
+    || !productsAndServices || productsAndServices.length > 600
+    || !/^\+?[0-9\s().-]{7,25}$/.test(phoneNumber)
+    || phoneNumber.replace(/\D/g, "").length < 7 || phoneNumber.replace(/\D/g, "").length > 15
+    || !/^\d{7,15}$/.test(whatsappNumber)
+    || !["draft", "published"].includes(body.status)) {
+    return "Check the vendor name, location, services, phone numbers and listing status.";
+  }
+  if (profileImage) {
+    try {
+      const imageUrl = new URL(profileImage);
+      if (imageUrl.protocol !== "https:" || imageUrl.hostname !== "res.cloudinary.com") {
+        return "Upload a secure Cloudinary profile image.";
+      }
+    } catch {
+      return "Upload a secure Cloudinary profile image.";
+    }
+  }
+  if (body.status === "published"
+    && (!profileImage || !body.verified || !body.tested || !body.contractAgreed)) {
+    return "Only vendors with a profile photo, completed checks and an agreement on file can be published.";
+  }
+
+  return null;
+}
+
 export function createApp({
   adminAuth,
   usageStore,
@@ -56,7 +101,7 @@ export function createApp({
       res.status(403).json({ error: "This website is not allowed to use the pickup-line service." });
       return;
     }
-    cors({ origin: origin || false, methods: ["GET", "POST", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"] })(req, res, next);
+    cors({ origin: origin || false, methods: ["GET", "POST", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"] })(req, res, next);
   });
   app.use(express.json({
     limit: "512kb",
@@ -74,6 +119,19 @@ export function createApp({
   }));
 
   app.get("/health", (_req, res) => res.json({ ok: true, service: "pickup-line-generator" }));
+
+  app.get("/api/surprise-stand/vendors", async (_req, res) => {
+    if (!adminStore?.listPublicSurpriseVendors) {
+      res.status(503).json({ error: "The Surprise Stand directory is not available yet." });
+      return;
+    }
+    try {
+      res.json({ vendors: await adminStore.listPublicSurpriseVendors() });
+    } catch (error) {
+      logger.error("Could not load Surprise Stand vendors.", error);
+      res.status(503).json({ error: "Could not load vendor profiles. Please try again." });
+    }
+  });
 
   const notificationStatus = (error) => ({
     INVALID_EVENT: 400,
@@ -198,6 +256,72 @@ export function createApp({
       return;
     }
     next();
+  });
+
+  app.get("/api/admin/surprise-vendors", async (_req, res) => {
+    if (!adminStore.listSurpriseVendors) {
+      res.status(503).json({ error: "Vendor administration is not configured on the server yet." });
+      return;
+    }
+    try {
+      res.json({ vendors: await adminStore.listSurpriseVendors() });
+    } catch (error) {
+      logger.error("Could not load Surprise Stand vendor records.", error);
+      res.status(503).json({ error: "Could not load vendor records. Please try again." });
+    }
+  });
+
+  app.post("/api/admin/surprise-vendors", async (req, res) => {
+    const validationError = validateSurpriseVendor(req.body);
+    if (validationError) {
+      res.status(400).json({ error: validationError });
+      return;
+    }
+    if (!adminStore.saveSurpriseVendor) {
+      res.status(503).json({ error: "Vendor administration is not configured on the server yet." });
+      return;
+    }
+    const vendor = {
+      ...(req.body.id ? { id: req.body.id } : {}),
+      brandName: req.body.brandName.trim(),
+      location: req.body.location.trim(),
+      productsAndServices: req.body.productsAndServices.trim(),
+      phoneNumber: req.body.phoneNumber.trim(),
+      whatsappNumber: req.body.whatsappNumber.trim(),
+      profileImage: req.body.profileImage.trim(),
+      status: req.body.status,
+      verified: req.body.verified,
+      tested: req.body.tested,
+      contractAgreed: req.body.contractAgreed,
+    };
+    try {
+      res.json({ vendor: await adminStore.saveSurpriseVendor(vendor, req.user.uid) });
+    } catch (error) {
+      logger.error("Could not save a Surprise Stand vendor.", error);
+      res.status(503).json({ error: "Could not save this vendor profile. Please try again." });
+    }
+  });
+
+  app.delete("/api/admin/surprise-vendors/:id", async (req, res) => {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(req.params.id)) {
+      res.status(400).json({ error: "The vendor identifier is invalid." });
+      return;
+    }
+    if (!adminStore.deleteSurpriseVendor) {
+      res.status(503).json({ error: "Vendor administration is not configured on the server yet." });
+      return;
+    }
+    try {
+      const deleted = await adminStore.deleteSurpriseVendor(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: "That vendor profile was not found." });
+        return;
+      }
+      res.json({ id: req.params.id, status: "deleted" });
+    } catch (error) {
+      logger.error("Could not delete a Surprise Stand vendor.", error);
+      res.status(503).json({ error: "Could not delete this vendor profile. Please try again." });
+    }
   });
 
   app.get("/api/admin/overview", async (_req, res) => {

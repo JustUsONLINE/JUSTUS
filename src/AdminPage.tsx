@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, BarChart3, Cake, FileText, Heart, LoaderCircle, LockKeyhole, RefreshCw, ShieldAlert, Users, Wallet, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getPickupApi, PickupLineApiError, requestPickupApi } from "./pickupLineApi";
+import SurpriseVendorsAdmin from "./SurpriseVendorsAdmin";
 import "./AdminPage.css";
 
-type Tab = "overview" | "users" | "payments" | "proposals" | "reports" | "library";
+type Tab = "overview" | "users" | "payments" | "proposals" | "reports" | "library" | "vendors";
 type Page<T> = { items: T[]; nextCursor: string | null };
 type UserRow = { uid: string; email: string; displayName: string; disabled: boolean; isAdmin: boolean; createdAt: string | null; lastSignInAt: string | null };
 type PaymentRow = { id: string; uid: string; planId: string; amount: number | null; currency: string; status: string; createdAt: string | null; paidAt: string | null };
@@ -21,6 +22,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "proposals", label: "Proposals" },
   { id: "reports", label: "Reports" },
   { id: "library", label: "Line library" },
+  { id: "vendors", label: "Surprise Stand" },
 ];
 
 const styles = ["romantic", "funny", "smooth", "flirty", "ghanaian-pidgin"];
@@ -61,6 +63,7 @@ export default function AdminPage() {
         : tab === "payments" ? "/api/admin/payments"
           : tab === "proposals" ? "/api/admin/proposals"
             : tab === "reports" ? "/api/admin/reports"
+              : tab === "vendors" ? "/api/admin/overview"
               : `/api/admin/lines${libraryStyle ? `?style=${encodeURIComponent(libraryStyle)}` : ""}`;
     getPickupApi<Overview | Page<UserRow> | Page<PaymentRow> | Page<ProposalRow> | Page<ReportRow> | Page<LibraryRow>>(path, true)
       .then((result) => {
@@ -351,6 +354,8 @@ export default function AdminPage() {
           {!library.length && !loading && <p className="admin-empty">No lines found for this filter.</p>}
         </section>
       </section>}
+
+      {tab === "vendors" && <SurpriseVendorsAdmin refresh={refresh} />}
 
       {(["users", "payments", "proposals", "reports"].includes(tab) && cursors[tab] || tab === "library" && libraryCursor) && <button type="button" className="admin-load-more" disabled={loading} onClick={() => void loadMore()}>{loading ? "Loading…" : "Load more records"}</button>}
     </div>
