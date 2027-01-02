@@ -3,8 +3,7 @@ import { ArrowLeft, ArrowRight, Check, ImagePlus, Link2, LoaderCircle, Music2, S
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ExperienceType, Proposal, ShareTemplateId } from "./types";
 import { emptyProposal, getProposalPartnerRole } from "./types";
-import { proposalFlowerOptions } from "./proposalFlowers";
-import { fetchProposals, saveProposal, uploadProposalImage, uploadProposalMusic, uploadProposalVoice, uploadProposalVideo, publishProposal } from "./services";
+import { fetchProposals, saveProposal, uploadProposalImage, uploadProposalGalleryImage, uploadProposalMusic, uploadProposalVoice, uploadProposalVideo, publishProposal } from "./services";
 import { auth } from "./firebase";
 import ProposalExperience from "./ProposalExperience";
 import VoiceRecorder from "./VoiceRecorder";
@@ -64,6 +63,8 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const [needsPlan, setNeedsPlan] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
+  const [galleryPhotos, setGalleryPhotos] = useState<File[]>([]);
+  const [galleryPhotoPreviews, setGalleryPhotoPreviews] = useState<string[]>([]);
   const [music, setMusic] = useState<File | null>(null);
   const [musicLinkInput, setMusicLinkInput] = useState("");
   const [musicLinkError, setMusicLinkError] = useState("");
@@ -76,12 +77,20 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
   const [historyVersion, setHistoryVersion] = useState(0);
   const isRomance = (proposal.experienceType || experienceType) === "romance";
   const isApology = (proposal.experienceType || experienceType) === "apology";
+  const isClosure = (proposal.experienceType || experienceType) === "closure";
   const isPage = (proposal.experienceType || experienceType) === "page";
   const isBirthday = (proposal.experienceType || experienceType) === "birthday";
+  const hasRecipientPrompts = isRomance || isApology || isClosure;
   const returnTo = isApology ? "/apologies" : (proposal.experienceType || experienceType) === "closure" ? "/breakup" : isPage ? "/pages" : isBirthday ? "/birthdays" : "/dashboard";
   const previewStep = 3;
   const steps = ["The basics", "Your words", "Personal touches", "Preview"];
   const textContrast = contrastRatio(proposal.design?.text || "#3B2F33", proposal.design?.background || "#FBF5EC");
+
+  useEffect(() => {
+    const urls = galleryPhotos.map((file) => URL.createObjectURL(file));
+    setGalleryPhotoPreviews(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [galleryPhotos]);
 
   useEffect(() => {
     if (!id) {
@@ -96,6 +105,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
       const found = list.find((item) => item.id === id);
       if (active && found) {
         const defaults = emptyProposal(userId, "romance");
+        const experienceDefaults = emptyProposal(userId, found.experienceType || "romance");
         const oldDefaultMessage = "Every ordinary day became my favourite once you were in it. I want all the rest of them with you. Will you marry me? 💍🌹";
         const isRomanceProposal = (found.experienceType || "romance") === "romance";
         const hasGeneratedRomanceTitle = isRomanceProposal
@@ -103,11 +113,12 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
           && (/^A note for /i.test(found.title || "")
             || found.title === defaults.proposalQuestion
             || found.title === "A Special Moment I've been waiting for");
-        setProposal(isRomanceProposal ? {
+        setProposal({
           ...found,
-          ...(found.introductionMessage === oldDefaultMessage ? { introductionMessage: defaults.introductionMessage } : {}),
+          ...(!found.proposalPrompts ? { proposalPrompts: experienceDefaults.proposalPrompts } : {}),
+          ...(isRomanceProposal && found.introductionMessage === oldDefaultMessage ? { introductionMessage: defaults.introductionMessage } : {}),
           ...(hasGeneratedRomanceTitle ? { title: defaults.title } : {}),
-        } : found);
+        });
         setMusicLinkInput(found.backgroundMusicUrl || "");
         setPartnerSelectionComplete(true);
       }
@@ -170,6 +181,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
       ...preservedWords,
       experienceType: nextType,
       responseButtons: nextDefaults.responseButtons,
+      proposalPrompts: nextType === "romance" ? proposal.proposalPrompts || nextDefaults.proposalPrompts : nextDefaults.proposalPrompts,
       design: proposal.design,
       updatedAt: Date.now(),
     });
@@ -202,6 +214,15 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
         setProgress("Uploading your photo…");
         const url = await uploadProposalImage(photo, userId, saved.id);
         saved = await saveProposal({ ...saved, backgroundImage: url }, auth.currentUser);
+      }
+      if (galleryPhotos.length) {
+        setProgress("Uploading gallery photos…");
+        for (const file of galleryPhotos) {
+          const url = await uploadProposalGalleryImage(file, userId, saved.id);
+          saved = await saveProposal({ ...saved, mediaUrls: [...new Set([...(saved.mediaUrls || []), url])] }, auth.currentUser);
+          setProposal((current) => ({ ...current, mediaUrls: saved.mediaUrls }));
+          setGalleryPhotos((current) => current.filter((item) => item !== file));
+        }
       }
       if (music) {
         setProgress("Uploading your music…");
@@ -250,6 +271,20 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) { setError("Choose a JPEG, PNG or WebP image under 8 MB."); return; }
     if (photoUrl.startsWith("blob:")) URL.revokeObjectURL(photoUrl);
     setPhoto(file); setPhotoUrl(URL.createObjectURL(file)); setError("");
+  };
+  const onGalleryPhotos = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.currentTarget.value = "";
+    if (files.some((file) => !/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024)) {
+      setError("Choose JPEG, PNG or WebP gallery photos under 8 MB each.");
+      return;
+    }
+    if ((proposal.mediaUrls || []).length + galleryPhotos.length + files.length > 6) {
+      setError("A proposal can have up to 6 gallery photos.");
+      return;
+    }
+    setGalleryPhotos((current) => [...current, ...files]);
+    setError("");
   };
   const onMusic = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -330,6 +365,18 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
     setError(""); setStep((current) => Math.min(current + 1, previewStep));
   };
   const fileLabel = photo ? photo.name : proposal.backgroundImage ? "Your photo is ready" : "Choose a photo";
+  const promptDescription = isRomance
+    ? "Write up to three prompts they can answer before opening the envelope. Their answers stay on their device."
+    : isApology
+      ? "Add up to three optional questions to invite reflection. Their answers stay on their device."
+      : "Add up to three optional questions. They can skip them if they would rather not respond.";
+  const promptEditor = hasRecipientPrompts && <section className="proposal-prompt-builder full-field" aria-labelledby="proposal-prompt-title">
+    <div><h3 id="proposal-prompt-title">{isRomance ? "A few questions for them" : isApology ? "Questions to invite reflection" : "Optional questions for them"}</h3><p>{promptDescription}</p></div>
+    {(proposal.proposalPrompts || []).map((prompt, index) => <label key={index}>Question {index + 1}
+      <span className="proposal-prompt-input"><input value={prompt} maxLength={120} onChange={(event) => set("proposalPrompts", (proposal.proposalPrompts || []).map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder={isRomance ? "e.g. What do you like most about me?" : "Write a question they can answer if they want to…"} /><button type="button" onClick={() => set("proposalPrompts", (proposal.proposalPrompts || []).filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove question ${index + 1}`}>Remove</button></span>
+    </label>)}
+    {(proposal.proposalPrompts || []).length < 3 && <button type="button" className="proposal-prompt-add" onClick={() => set("proposalPrompts", [...(proposal.proposalPrompts || []), ""])}>Add a question</button>}
+  </section>;
 
   return (
     <div className="wizard-page">
@@ -357,6 +404,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
                 <label className="full-field">Page text<textarea name="pageBody" value={proposal.pageBody || ""} onChange={setField} rows={9} maxLength={6000} placeholder="Write your message here..." /></label>
               </> : isRomance ? <>
                 <label className="full-field">Love Notes<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={4} maxLength={6000} /></label>
+                {promptEditor}
                 <label className="full-field">The big question<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
                 <label>Yes button<input name="yesButtonText" value={proposal.yesButtonText} onChange={setField} maxLength={50} /></label>
                 <label>Celebration headline<input name="congratulatoryHeading" value={proposal.congratulatoryHeading} onChange={setField} maxLength={70} /></label>
@@ -364,6 +412,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
               </> : <>
                 <label className="full-field">{isApology ? "Opening line" : "Your opening"}<input name="proposalQuestion" value={proposal.proposalQuestion} onChange={setField} maxLength={140} /></label>
                 <label className="full-field">Your message<textarea name="introductionMessage" value={proposal.introductionMessage} onChange={setField} rows={5} maxLength={240} /></label>
+                {promptEditor}
                 <label className="full-field">Your closing note<textarea name="congratulatoryMessage" value={proposal.congratulatoryMessage} onChange={setField} rows={3} maxLength={400} /></label>
                 <label>Your sign-off<input name="signature" value={proposal.signature} onChange={setField} maxLength={70} /></label>
               </>}
@@ -376,9 +425,9 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
                 if (!window.confirm("Reset the words and design to the selected occasion’s starting text? Your photos and names will stay.")) return;
                 const defaults = emptyProposal(userId, proposal.experienceType || experienceType);
                 const partnerRole = getProposalPartnerRole(proposal);
-                commitProposal({ ...defaults, ...proposal, title: isRomance ? defaults.title : proposal.title, relationshipType: isRomance ? `Incoming ${partnerRole === "girlfriend" ? "Girlfriend" : "Boyfriend"}` : defaults.relationshipType, proposalQuestion: isRomance ? `Will you be my ${partnerRole}?` : defaults.proposalQuestion, yesButtonText: isRomance ? `Yes, I will be your ${partnerRole} 💖` : defaults.yesButtonText, introductionMessage: defaults.introductionMessage, description: defaults.description, signature: defaults.signature, congratulatoryHeading: defaults.congratulatoryHeading, congratulatoryMessage: defaults.congratulatoryMessage, responseButtons: defaults.responseButtons, design: defaults.design, updatedAt: Date.now() });
+                commitProposal({ ...defaults, ...proposal, title: isRomance ? defaults.title : proposal.title, relationshipType: isRomance ? `Incoming ${partnerRole === "girlfriend" ? "Girlfriend" : "Boyfriend"}` : defaults.relationshipType, proposalQuestion: isRomance ? `Will you be my ${partnerRole}?` : defaults.proposalQuestion, proposalPrompts: defaults.proposalPrompts, yesButtonText: isRomance ? `Yes, I will be your ${partnerRole} 💖` : defaults.yesButtonText, introductionMessage: defaults.introductionMessage, description: defaults.description, signature: defaults.signature, congratulatoryHeading: defaults.congratulatoryHeading, congratulatoryMessage: defaults.congratulatoryMessage, responseButtons: defaults.responseButtons, design: defaults.design, updatedAt: Date.now() });
               }}>Reset words and design</button><span className="visually-hidden" aria-live="polite">Edit history {historyVersion}</span></div>
-              {!isRomance && <div className="studio-control-grid">
+              {!hasRecipientPrompts && <div className="studio-control-grid">
                 <label>Occasion
                   <select value={proposal.experienceType || experienceType} onChange={(event) => switchOccasion(event.target.value as ExperienceType)}>
                     <option value="romance">Proposal 💍</option><option value="apology">Apology 🤍</option><option value="birthday">Birthday 🎂</option><option value="closure">Breakup 🍂</option>
@@ -390,21 +439,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
                   </select>
                 </label>}
               </div>}
-              {isRomance && <section className="proposal-flower-controls" aria-label="Flower decorations">
-                <p>Choose a flower, then drag it around the letter in the live preview. You can also focus a flower and use the arrow keys.</p>
-                <div className="proposal-flower-options">{proposalFlowerOptions.map((flower) => <button key={flower.id} type="button" onClick={() => {
-                  const decorations = proposal.design?.floralDecorations || [];
-                  const nextFlower = { id: crypto.randomUUID(), flower: flower.id, x: 42 + (decorations.length % 3) * 8, y: 35 + (decorations.length % 4) * 8 };
-                  setDesign("floralDecorations", [...decorations, nextFlower]);
-                }}><span className={`proposal-flower-swatch is-${flower.id}`} aria-hidden="true">{flower.id === "rose-2" ? "🌹" : flower.id === "pink-3" ? "🌸" : flower.id === "flower-1" ? "🌼" : "✿"}</span><span>{flower.label}</span></button>)}</div>
-                {!!proposal.design?.floralDecorations?.length && <div className="proposal-flower-list" aria-label="Added flowers">
-                  {proposal.design.floralDecorations.map((decoration) => {
-                    const flower = proposalFlowerOptions.find((option) => option.id === decoration.flower);
-                    return flower && <span key={decoration.id}>{flower.label}<button type="button" onClick={() => setDesign("floralDecorations", (proposal.design?.floralDecorations || []).filter((item) => item.id !== decoration.id))}>Remove</button></span>;
-                  })}
-                </div>}
-              </section>}
-              {!isRomance && <>
+              {!hasRecipientPrompts && <>
               <p className="studio-label">Colour palette</p>
               <div className="studio-palettes">{[
                 ["Rose Garden", "#FBF5EC", "#E9B7BD"], ["Midnight", "#1B0F1A", "#E8829B"], ["Sage", "#F5F4ED", "#8FA68A"],
@@ -443,12 +478,21 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
               <details className="studio-live-preview" open>
                 <summary>Live preview</summary>
                 <div className="studio-preview-devices"><button type="button" className={device === "mobile" ? "selected" : ""} onClick={() => setDevice("mobile")}>Phone</button><button type="button" className={device === "desktop" ? "selected" : ""} onClick={() => setDevice("desktop")}>Desktop</button></div>
-                <div className={`studio-preview-frame ${device}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, videoUrl: videoPreviewUrl || proposal.videoUrl }} preview onFlowerDecorationsChange={(floralDecorations) => setDesign("floralDecorations", floralDecorations)} /></div>
+                <div className={`studio-preview-frame ${device}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, mediaUrls: [...(proposal.mediaUrls || []), ...galleryPhotoPreviews], videoUrl: videoPreviewUrl || proposal.videoUrl }} preview onFlowerDecorationsChange={(floralDecorations) => setDesign("floralDecorations", floralDecorations)} /></div>
               </details>
             </section>
-            <div className="section-lead"><h2>{isPage ? "Choose the cover photo." : "A little piece of you."}</h2><p>{isPage ? "It will fade softly into the page below." : isApology ? "Add a voice note or a favorite memory." : isRomance ? "Add a favorite photo, voice note, or song." : "Add a voice note if you’d like."}</p></div>
-            {(isRomance || isPage) && <><label className="upload-panel"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} /><span className="upload-icon"><ImagePlus size={22} /></span><strong>{fileLabel}</strong><small>JPEG, PNG or WebP · up to 8 MB · optimized when uploaded</small></label>
+            <div className="section-lead"><h2>{isPage ? "Choose the cover photo." : isRomance ? "A little piece of you." : "Set the scene with a photo."}</h2><p>{isPage ? "It will fade softly into the page below." : isRomance ? "Add a favorite photo, voice note, or song." : isApology ? "Add a photo, voice note or memory if it feels right." : isClosure ? "Add a photo or voice note if you’d like." : "Add a voice note if you’d like."}</p></div>
+            {(isRomance || isPage || isApology || isClosure) && <><label className="upload-panel"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={onPhoto} /><span className="upload-icon"><ImagePlus size={22} /></span><strong>{fileLabel}</strong><small>JPEG, PNG or WebP · up to 8 MB · optimized when uploaded</small></label>
             {(photoUrl || proposal.backgroundImage) && <div className="upload-preview"><img src={photoUrl || proposal.backgroundImage} alt="Selected image preview" /><button className="button-text" onClick={() => { setPhoto(null); setPhotoUrl(""); set("backgroundImage", ""); }}>Remove photo</button></div>}</>}
+            {hasRecipientPrompts && <section className="proposal-gallery-editor" aria-labelledby="proposal-gallery-title">
+              <div><h3 id="proposal-gallery-title">Add photos to the gallery</h3><p>Choose up to 6 extra memories for their page. JPEG, PNG or WebP · up to 8 MB each.</p></div>
+              <label className="proposal-gallery-add"><ImagePlus size={18} /> Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={onGalleryPhotos} /></label>
+              <div className="proposal-gallery-thumbnails">
+                {(proposal.mediaUrls || []).map((url, index) => <figure key={`${url}-${index}`}><img src={url} alt={`Gallery photo ${index + 1}`} /><button type="button" onClick={() => set("mediaUrls", (proposal.mediaUrls || []).filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove gallery photo ${index + 1}`}>×</button></figure>)}
+                {galleryPhotoPreviews.map((url, index) => <figure key={`${url}-${index}`}><img src={url} alt={`New gallery photo ${index + 1}`} /><button type="button" onClick={() => setGalleryPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove new gallery photo ${index + 1}`}>×</button></figure>)}
+              </div>
+              {(proposal.mediaUrls || []).length + galleryPhotos.length >= 6 && <p className="proposal-gallery-limit">Your gallery is full. Remove a photo to add another.</p>}
+            </section>}
             {!isPage && <VoiceRecorder
               existingUrl={proposal.voiceRecordingUrl}
               onRecorded={setVoice}
@@ -480,7 +524,7 @@ export default function Wizard({ userId, userName, experienceType = "romance" }:
           {step === previewStep && <>
             <div className="section-lead"><h2>{isPage ? "Your page is ready." : "Ready for their moment?"}</h2><p>This is what they’ll see when they open your link.</p></div>
             <div className="preview-toolbar"><div className="device-toggle"><button className={device === "mobile" ? "selected" : ""} onClick={() => setDevice("mobile")}><Smartphone size={15} /> Mobile</button><button className={device === "desktop" ? "selected" : ""} onClick={() => setDevice("desktop")}><Monitor size={15} /> Desktop</button></div><p className="slug-input"><span>Private link</span> A random, unguessable link is created when you publish.</p></div>
-            <div className={`preview-frame ${device}${isPage ? " page-preview-frame" : ""}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, videoUrl: videoPreviewUrl || proposal.videoUrl }} preview /></div>
+            <div className={`preview-frame ${device}${isPage ? " page-preview-frame" : ""}`}><ProposalExperience proposal={{ ...proposal, backgroundImage: photoUrl || proposal.backgroundImage, mediaUrls: [...(proposal.mediaUrls || []), ...galleryPhotoPreviews], videoUrl: videoPreviewUrl || proposal.videoUrl }} preview /></div>
             <p className="preview-private"><Check size={15} /> Private until you share your link.</p>
           </>}
         </section>

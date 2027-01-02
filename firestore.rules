@@ -122,6 +122,14 @@ service cloud.firestore {
         && data.senderName is string && data.senderName.size() <= 70
         && data.relationshipType is string && data.relationshipType.size() <= 140
         && data.proposalQuestion is string && data.proposalQuestion.size() <= 140
+        && data.get("proposalPrompts", []) is list
+        && data.get("proposalPrompts", []).size() <= 3
+        && (data.get("proposalPrompts", []).size() == 0
+          || (data.get("proposalPrompts", [])[0] is string && data.get("proposalPrompts", [])[0].size() <= 120))
+        && (data.get("proposalPrompts", []).size() <= 1
+          || (data.get("proposalPrompts", [])[1] is string && data.get("proposalPrompts", [])[1].size() <= 120))
+        && (data.get("proposalPrompts", []).size() <= 2
+          || (data.get("proposalPrompts", [])[2] is string && data.get("proposalPrompts", [])[2].size() <= 120))
         && data.introductionMessage is string && data.introductionMessage.size() <= 6000
         && data.get("pageHeading", "") is string && data.get("pageHeading", "").size() <= 100
         && data.get("pageBody", "") is string && data.get("pageBody", "").size() <= 6000
@@ -146,7 +154,7 @@ service cloud.firestore {
           "id", "title", "recipientName", "senderName", "relationshipType", "experienceType",
           "templateId", "description", "memories", "responseButtons", "design", "photoAlt", "photoFocusX", "photoFocusY", "mediaUrls", "birthdayCandles",
           "suspenseMode",
-          "proposalQuestion", "introductionMessage", "pageHeading", "pageBody", "yesButtonText", "noButtonText",
+          "proposalQuestion", "proposalPrompts", "introductionMessage", "pageHeading", "pageBody", "yesButtonText", "noButtonText",
           "congratulatoryHeading", "congratulatoryMessage", "signature", "themeId", "slug",
           "status", "publishedAt", "updatedAt", "backgroundImage", "coupleImage", "backgroundMusic", "backgroundMusicUrl",
           "voiceRecordingUrl", "videoUrl", "settings"
@@ -160,6 +168,7 @@ service cloud.firestore {
         && published.relationshipType == data.relationshipType
         && published.experienceType == data.get("experienceType", "romance")
         && published.proposalQuestion == data.proposalQuestion
+        && published.proposalPrompts == data.get("proposalPrompts", [])
         && published.introductionMessage == data.introductionMessage
         && published.backgroundMusic == data.get("backgroundMusic", "")
         && published.get("backgroundMusicUrl", "") == data.get("backgroundMusicUrl", "")

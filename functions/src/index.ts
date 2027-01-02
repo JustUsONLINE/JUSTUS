@@ -64,8 +64,14 @@ export const signProposalUpload = onCall({ ...callableOptions, secrets: [cloudin
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to upload experience media.");
   const id = proposalId(request.data?.proposalId);
   const mediaKind = request.data?.mediaKind;
-  if (!["image", "music", "voice", "video"].includes(mediaKind)) {
+  if (!["image", "gallery-image", "music", "voice", "video"].includes(mediaKind)) {
     throw new HttpsError("invalid-argument", "Choose a supported experience media type.");
+  }
+  const galleryImage = mediaKind === "gallery-image";
+  const assetId = request.data?.assetId;
+  const galleryAssetId = typeof assetId === "string" ? assetId : "";
+  if (galleryImage && !/^[A-Za-z0-9_-]{1,80}$/.test(galleryAssetId)) {
+    throw new HttpsError("invalid-argument", "Choose a valid gallery image.");
   }
   const proposalSnapshot = await db.doc(`proposals/${id}`).get();
   const proposal = proposalSnapshot.data();
@@ -80,23 +86,28 @@ export const signProposalUpload = onCall({ ...callableOptions, secrets: [cloudin
     && (!useSnapshot.exists || useSnapshot.data()?.proposalId !== id)) {
     throw new HttpsError("permission-denied", "Your current plan does not include experience media uploads.");
   }
-  const mediaField = {
+  const mediaField = galleryImage ? "mediaUrls" : {
     image: "backgroundImage",
     music: "backgroundMusic",
     voice: "voiceRecordingUrl",
     video: "videoUrl",
   }[mediaKind as "image" | "music" | "voice" | "video"];
   const hasAccess = hasExperiencesAccess(subscriptionSnapshot.data());
+  if (galleryImage && Array.isArray(proposal.mediaUrls) && proposal.mediaUrls.length >= 6) {
+    throw new HttpsError("resource-exhausted", "A proposal can have up to 6 gallery photos.");
+  }
   if (!hasAccess && subscriptionIsActive(subscriptionSnapshot.data())) {
     throw new HttpsError("permission-denied", "Your current plan does not include experience media uploads.");
   }
-  if (!hasAccess && typeof proposal[mediaField] === "string" && proposal[mediaField]) {
+  const freeGalleryImageUsed = galleryImage
+    && (Boolean(proposal.backgroundImage) || (Array.isArray(proposal.mediaUrls) && proposal.mediaUrls.length > 0));
+  if (!hasAccess && (freeGalleryImageUsed || (typeof proposal[mediaField] === "string" && proposal[mediaField]))) {
     throw new HttpsError("resource-exhausted", "Your free experience has already used this media slot.");
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
   const folder = `users/${request.auth.uid}/proposals/${id}`;
-  const publicId = `proposal-${id}-${mediaKind}`;
+  const publicId = galleryImage ? `proposal-${id}-gallery-${galleryAssetId}` : `proposal-${id}-${mediaKind}`;
   const parameters = {
     folder,
     overwrite: String(hasAccess),

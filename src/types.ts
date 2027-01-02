@@ -65,6 +65,7 @@ export type Proposal = {
   senderName: string;
   relationshipType: string;
   proposalQuestion: string;
+  proposalPrompts?: string[];
   introductionMessage: string;
   pageHeading?: string;
   pageBody?: string;
@@ -148,7 +149,7 @@ export const emptyProposal = (ownerId = "", experienceType: ExperienceType = "ro
     responseButtons: isApology
       ? [{ id: "hear-you", label: "I forgive you 🤍" }, { id: "talk", label: "Let’s talk ☕" }, { id: "need-time", label: "I need time" }]
       : isClosure
-        ? [{ id: "acknowledge", label: "I’ve read this" }, { id: "talk", label: "Send a reply" }]
+          ? [{ id: "acknowledge", label: "I’ve read this" }, { id: "talk", label: "I’d like to talk" }, { id: "need-time", label: "I need time" }, { id: "no-contact", label: "Please don’t contact me" }]
         : isBirthday
           ? [{ id: "thank-you", label: "Thank you 🥰" }, { id: "send-note", label: "Send a note 💌" }]
           : [{ id: "yes", label: "Yes! 💖" }, { id: "talk", label: "Let’s talk 🤍" }, { id: "not-now", label: "Not right now" }],
@@ -167,6 +168,13 @@ export const emptyProposal = (ownerId = "", experienceType: ExperienceType = "ro
     },
     relationshipType: isApology ? "Apology" : isClosure ? "Breakup" : isBirthday ? "Birthday" : isPage ? "Page" : isRomance ? "Incoming Girlfriend" : proposalQuestion,
     proposalQuestion: isPage ? "A page, just for you." : proposalQuestion,
+    proposalPrompts: isRomance
+      ? ["What do you love most about us?", "Which memory always makes you smile?", "What are you looking forward to together?"]
+      : isApology
+        ? ["What would help you feel heard right now?", "What do you want me to understand about how this affected you?", "What would rebuilding trust look like for you?"]
+        : isClosure
+          ? ["What would you like me to understand about how you’re feeling?", "Is there anything you’d like to say before we part?", "Would you prefer space or a conversation?"]
+          : [],
     introductionMessage: isApology
       ? defaultMessage
       : isClosure

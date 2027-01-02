@@ -130,14 +130,14 @@ export async function verifyPaystackPayment(reference: string) {
     { reference },
   );
 }
-export async function signProposalUpload(proposalId: string, mediaKind: "image" | "music" | "voice" | "video") {
+export async function signProposalUpload(proposalId: string, mediaKind: "image" | "gallery-image" | "music" | "voice" | "video", assetId?: string) {
   needFirebase();
   if (!functions) throw new Error("Secure media uploads are not configured yet.");
-  const callable = httpsCallable<{ proposalId: string; mediaKind: typeof mediaKind }, {
+  const callable = httpsCallable<{ proposalId: string; mediaKind: typeof mediaKind; assetId?: string }, {
     cloudName: string; apiKey: string; uploadPreset: string; signature: string; timestamp: number;
     folder: string; publicId: string; resourceType: "image" | "video"; overwrite: boolean;
   }>(functions, "signProposalUpload");
-  return (await callable({ proposalId, mediaKind })).data;
+  return (await callable({ proposalId, mediaKind, ...(assetId ? { assetId } : {}) })).data;
 }
 export async function saveProposal(proposal: Proposal, user: User, onDocumentId?: (id: string) => void) {
   needFirebase();
@@ -301,13 +301,14 @@ function publicSnapshot(proposal: Proposal) {
         headingFont: "DM Serif Display", bodyFont: "Inter", decoration: "roses",
         decorationCount: 8, sections: ["episodes", "favourites", "message"], hiddenSections: [],
       },
-      photoAlt: proposal.photoAlt || "", photoFocusX: proposal.photoFocusX ?? 50,
-      photoFocusY: proposal.photoFocusY ?? 50, mediaUrls: proposal.mediaUrls || [],
       birthdayCandles: proposal.birthdayCandles === true,
     } : {}),
     relationshipType: proposal.relationshipType, experienceType: proposal.experienceType || "romance",
+    photoAlt: proposal.photoAlt || "", photoFocusX: proposal.photoFocusX ?? 50,
+    photoFocusY: proposal.photoFocusY ?? 50, mediaUrls: proposal.mediaUrls || [],
     suspenseMode: proposal.suspenseMode || "quick",
-    proposalQuestion: proposal.proposalQuestion, introductionMessage: proposal.introductionMessage,
+    proposalQuestion: proposal.proposalQuestion, proposalPrompts: proposal.proposalPrompts || [],
+    introductionMessage: proposal.introductionMessage,
     pageHeading: proposal.pageHeading || "", pageBody: proposal.pageBody || "",
     yesButtonText: proposal.yesButtonText, noButtonText: proposal.noButtonText,
     congratulatoryHeading: proposal.congratulatoryHeading, congratulatoryMessage: proposal.congratulatoryMessage,
@@ -395,7 +396,9 @@ async function recordResponse(slug: string, responseType: string) {
     closure: ["acknowledge", "talk", "need-time", "no-contact"],
   birthday: ["thank-you", "send-note"],
   };
-  const allowed = proposal.responseButtons?.map((button) => button.id) || legacyAllowed[proposal.experienceType || "romance"] || [];
+  const allowed = proposal.responseButtons?.length
+    ? proposal.responseButtons.map((button) => button.id)
+    : legacyAllowed[proposal.experienceType || "romance"] || [];
   if (!allowed.includes(responseType)) {
     throw new Error("Choose a response available for this experience.");
   }
@@ -466,8 +469,8 @@ export async function removeProposal(proposalId: string) {
   await deleteDoc(doc(db!, "proposalAnalytics", proposalId));
   await deleteDoc(proposalRef);
 }
-async function uploadSignedProposalMedia(file: Blob, mediaKind: "image" | "music" | "voice" | "video", proposalId: string) {
-  const signed = await signProposalUpload(proposalId, mediaKind);
+async function uploadSignedProposalMedia(file: Blob, mediaKind: "image" | "gallery-image" | "music" | "voice" | "video", proposalId: string, assetId?: string) {
+  const signed = await signProposalUpload(proposalId, mediaKind, assetId);
   const form = new FormData();
   form.append("file", file);
   form.append("api_key", signed.apiKey);
@@ -496,10 +499,9 @@ async function uploadSignedProposalMedia(file: Blob, mediaKind: "image" | "music
   if (!result.secure_url?.startsWith("https://")) throw new Error("Cloudinary did not return a secure media URL.");
   return result.secure_url;
 }
-export async function uploadProposalImage(file: File, _userId: string, proposalId: string) {
-  needFirebase();
+async function optimizeProposalImage(file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) throw new Error("Choose a JPEG, PNG or WebP image under 8 MB.");
-  const image = await new Promise<Blob>((resolve, reject) => {
+  return new Promise<Blob>((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
@@ -517,7 +519,16 @@ export async function uploadProposalImage(file: File, _userId: string, proposalI
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read this image.")); };
     img.src = url;
   });
+}
+export async function uploadProposalImage(file: File, _userId: string, proposalId: string) {
+  needFirebase();
+  const image = await optimizeProposalImage(file);
   return uploadSignedProposalMedia(image, "image", proposalId);
+}
+export async function uploadProposalGalleryImage(file: File, _userId: string, proposalId: string) {
+  needFirebase();
+  const image = await optimizeProposalImage(file);
+  return uploadSignedProposalMedia(image, "gallery-image", proposalId, crypto.randomUUID());
 }
 export async function uploadProposalMusic(file: File, _userId: string, proposalId: string) {
   if (!/^audio\/(mpeg|mp4|wav|x-wav|ogg)$/.test(file.type) || file.size > 15 * 1024 * 1024) throw new Error("Choose an MP3, M4A, WAV or OGG audio file under 15 MB.");
